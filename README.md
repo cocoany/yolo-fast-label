@@ -12,7 +12,7 @@
 
 <img src="docs/screenshots/demo.gif" width="900" alt="标循环 9 秒演示：标注 → 训练 → 预标 → 复查 → 导出">
 
-当前版本：**v0.14.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md) · [更新日志](CHANGELOG.md)
+当前版本：**v0.14.1** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md) · [更新日志](CHANGELOG.md)
 
 许可证：**AGPL-3.0-or-later** · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方许可声明](THIRD_PARTY_NOTICES.md)
 

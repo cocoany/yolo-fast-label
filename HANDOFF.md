@@ -1,6 +1,6 @@
 # 交接文档 · 标循环 / Label Loop
 
-版本：**v0.14.0**
+版本：**v0.14.1**
 
 仓库：<https://github.com/cocoany/yolo-fast-label>
 
@@ -187,6 +187,8 @@ python -m venv .venv
 - **v0.13.3 AI 别名与简介**：用本地 mock OpenAI 接口（当前测试 AI）在隔离 UI 搜索“鱼”返回 23 张卡片，22 个不同 `source_title`；所有 `h3` 与 `source_title` 一致，所有 `title_zh` 作为绿色“AI 中文名 · …”副标题显示，`original_title` 为小字原名，`p.model-summary` 与 `summary` 一致。Platform 卡片主标题为数据集页 H1，AI 别名为“新鲜罗非鱼检测”，来源链接指向数据集页；UI 中 `article:nth-child(9) > p` 也显示 AI 生成的中文简介而非旧模板。页面无 JS 异常。
 - **v0.13.2 无 AI 简介补全**：正式服务当前未配置 AI Key，实测搜索“鱼”时首卡（Hugging Face `berkimren/lambari-fish-counting-yolo26s-640-v1`）的 `summary` 从“目标检测模型：基于 YOLO26s 架构 · 热度 · 许可 · 作者”升级为：“这是一款面向水产养殖场景的鱼类检测与计数模型，基于 YOLO26s 架构。训练信息：基于 COCO 预训练权重，输入尺寸为 640 像素，训练约 100 轮。模型说明中的训练数据包含 776 帧、5,649 个标注框。模型列出 1 个类别。说明中记录的指标为 mAP50 99.3%、mAP50-95 88.5%。可直接载入工具用于批量预标，也可作为后续微调的起点。” 同时验证 Platform 罗非鱼新鲜度模型的回退简介包含“罗非鱼检测与新鲜度识别”“YOLO26n”“4 个类别”“mAP50 99.0% / mAP50-95 75.0%”；单元测试确认已经由 AI 生成的 `summary` 不会被回退逻辑覆盖。正式项目数据未改动。
 - **v0.14.0 多模型叠加**：隔离目录的 `store.save_stacked_prediction` 单元测试验证：只替换选中类别的 `source="model"` 旧框，其他类别模型框、手动修改框（无 source/score）和手动框保留；空结果只移除选中类别旧模型框；任务开始后被修改或已确认图片拒绝写入。隔离 UI 实测：在演示项目用第一个模型（车辆/行人）对 20 张图片生成草稿，再加载 80 类 `yolov8n` 作为第二个模型，选择“叠加到已有草稿”，只勾选 COCO 的 person / bicycle / car / motorcycle / bus / truck 六类后执行“叠加预标全部草稿”。界面显示目标 20 张（仅草稿）、类别复选框默认全选并可只勾选指定类、确认弹窗说明保留其他类别 / 手动框、最近任务显示“叠加预标完成 · 20 张草稿（20 张有框，0 张空结果）”；作业结果 `processed=20`、`stack_classes` 六类正确。作业前 20 张草稿共有 44 个框，作业新增 32 个框；逐框比对确认基线 44 个框全部保留，新增框只属于选中的六类，实际新增类别为 truck 18、person 10、bus 4；未勾选的 COCO 类别没有被写入。作业后项目仍为 20 草稿 / 25 已确认 / 3 无目标，已确认和无目标图片数量未变，任务前无备份（非 all 范围）。API 验证空类别、非本模型类别、未知 scope 都返回 HTTP 400；UI 80 类选项过多时网格内部滚动，左栏使用 `minmax(0,1fr)` 后不再覆盖右侧搜索面板。正式项目数据未改动。
+- **v0.14.1 全量回归与 bug 修复**：在隔离副本上完成（1）静态检查 `node --check` 和 `py_compile`；（2）新建 QA 项目 API 回归 13/13 通过：创建项目、添加 3 个类别、上传 4 张图片、重复/非法上传、确认标注/手动草稿/无目标、非法类别/空确认/未知动作返回 400、手动草稿批量接受被跳过、YOLO TXT 标注导入、TXT/XML/JSON ZIP 与带草稿 ZIP、文件夹 subfolder/direct 导出、快速自动保存同步、自定义权重检查（YOLOv8n，80 类）、在线增强预览 6 项、离线增强预览 2 项、离线增强作业完成 2 原图 + 2 增强图、训练前检查、模型搜索 27 条结果（26 个不同来源标题）；（3）在隔离演示项目用 CPU 真实训练 YOLOv8n 1 轮 / 320px / augmentation off，约 10 秒成功，生成模型记录和 mAP；（4）Playwright 全页面回归：标注工作台、沉浸标注打开/退出、训练与模型、数据增强、批量预标、AI 设置弹窗、复查队列、导出数据集、已有标注项目→演示项目切换，全部无页面脚本错误和 console error。
+- **v0.14.1 发现并修复的两个真实 bug**：① `store.save_stacked_prediction` 原来先判断手动框再判断低置信模型框，导致“手动框 + 低置信新模型框”被标为 `manual`，丢失低置信提醒。现在先判断非空模型分数是否低于 `review_threshold`，有则 `low_conf`；无低置信才判断 `manual`，再 `high`。单独回归验证：既有手动框又有 0.3 置信模型框时 `review_flag=low_conf`，随后空结果叠加移除该低置信模型框后变回 `manual`。② 视图加载期间点击其他导航会被 `showView` 的 `loadingView` 直接忽略。现在 `state.pendingView` 记住最后一次点击，当前视图加载完成后自动调用 `showView(pending)`；切项目时清空 pending，避免旧导航串到新项目。Playwright 回归：在 augment 加载中立即点击 predict，`pendingView=predict`，加载完成后最终 `view=predict`、`pendingView=null` 且叠加选项正常。正式项目数据未改动。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
 还没有自动化测试套件。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。

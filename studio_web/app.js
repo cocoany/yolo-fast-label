@@ -45,6 +45,7 @@ const state = {
   trainForm: { epochs: 12, imgsz: 640, batch: 8, base_model: "yolo26n.pt", model_name: "" },
   predictModelId: null,
   loadingView: false,
+  pendingView: null,
   preset: localStorage.getItem("studio.preset") || "standard",
   augmentParams: {},
   augmentSaveTimer: null,
@@ -659,6 +660,7 @@ async function rerenderAfterBackgroundChange(job) {
 }
 
 async function enterProject(projectId) {
+  state.pendingView = null;
   if (state.immersiveOpen) closeImmersive({ restoreLabel: false });
   if (state.projectId && state.projectId !== projectId) {
     if (state.view === "augment" && !state.augmentSaved) {
@@ -5530,7 +5532,12 @@ function openImportAnnotationsModal() {
 // ---------------------------------------------------------------------------
 
 async function showView(view) {
-  if (!state.projectId || state.loadingView) return;
+  if (!state.projectId) return;
+  if (state.loadingView) {
+    state.pendingView = view;
+    return;
+  }
+  state.pendingView = null;
   if (state.immersiveOpen) closeImmersive({ restoreLabel: false });
   if (state.view === view && !["label", "review"].includes(view)) {
     // Re-clicking the current tab refreshes that view.
@@ -5582,6 +5589,11 @@ async function showView(view) {
     }
   } finally {
     state.loadingView = false;
+    const pending = state.pendingView;
+    state.pendingView = null;
+    if (pending && pending !== state.view && state.projectId) {
+      showView(pending).catch(() => {});
+    }
   }
 }
 
@@ -5846,7 +5858,7 @@ function tutorialHtml() {
         <p class="guide-side-note">本教程会随界面一起更新，不需要联网。</p>
       </aside>
       <section class="guide-main">
-        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.14.0</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
+        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.14.1</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
         <div class="guide-content" id="guideContent">${sections.join("")}</div>
       </section>
     </div>

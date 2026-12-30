@@ -12,7 +12,7 @@ A local-first YOLO annotation and active-learning workbench: **manual labeling �
 
 <img src="docs/screenshots/demo.gif" width="900" alt="Label Loop 9-second demo: label, train, pre-label, review, export">
 
-Current version: **v0.14.0** · [GitHub](https://github.com/cocoany/yolo-fast-label) · [Maintainer handoff (Chinese)](HANDOFF.md) · [Operation guide (Chinese)](docs/OPERATION_GUIDE.md) · [Changelog](CHANGELOG.md)
+Current version: **v0.14.1** · [GitHub](https://github.com/cocoany/yolo-fast-label) · [Maintainer handoff (Chinese)](HANDOFF.md) · [Operation guide (Chinese)](docs/OPERATION_GUIDE.md) · [Changelog](CHANGELOG.md)
 
 License: **AGPL-3.0-or-later** · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

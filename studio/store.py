@@ -967,12 +967,13 @@ def save_stacked_prediction(
             return -float(score) if isinstance(score, (int, float)) else 0.0
 
         final_boxes.sort(key=sort_key)
+        model_scores = [float(box["score"]) for box in final_boxes if box.get("score") is not None]
         if not final_boxes:
             review_flag = "empty"
+        elif any(score < float(review_threshold) for score in model_scores):
+            review_flag = "low_conf"
         elif any(box.get("score") is None for box in final_boxes):
             review_flag = "manual"
-        elif any(float(box.get("score") or 0) < float(review_threshold) for box in final_boxes):
-            review_flag = "low_conf"
         else:
             review_flag = "high"
         serialized = json.dumps(final_boxes, ensure_ascii=False, separators=(",", ":"))
