@@ -227,9 +227,9 @@ git push -u github main
 ```
 
 - 提交作者建议使用 GitHub noreply 地址，不填个人邮箱。
-- GitHub 仓库当前可以是私有状态；公开前先完成许可证 / 第三方声明核对、隐私复核和一次干净的 `git status`。
+- 仓库可见性由维护者在 GitHub 设置中管理；公开前应完成许可证 / 第三方声明核对、隐私复核和一次干净的 `git status`。
 - 修改文档或代码后务必确认没有把 `model_search_config.json`、导出的测试结果、浏览器测试截图或生成日志误加入暂存区。
-- **开源材料（2026-12-31）**：已加入 `LICENSE`（AGPL-3.0-or-later 全文）、`THIRD_PARTY_NOTICES.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`，以及 `.github/` 下的 Issue / PR 模板和基础语法检查 CI。README 与本文件已同步。仓库仍为私有测试状态；公开发布前请确认包含这些材料，并再次检查不含私有数据、权重或密钥。
+- **开源材料（2026-12-31）**：已加入 `LICENSE`（AGPL-3.0-or-later 全文）、`THIRD_PARTY_NOTICES.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`，以及 `.github/` 下的 Issue / PR 模板和基础语法检查 CI，对应提交 `48550e1` 已推送到 `main`。README 与本文件已同步。公开发布前已完成跟踪文件与干净历史的密钥 / 个人路径 / 内部数据扫描、截图核对和语法检查；发布副本不包含私有数据、权重或密钥。
 - `docs/专利可行性初步检索.md` 是内部专利调研，不属于用户文档；发布干净副本时建议排除。
 
 ## 9. 下一步建议
