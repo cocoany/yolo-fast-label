@@ -1,10 +1,48 @@
 # 标循环 · Label Loop
 
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-lightgrey.svg)](#快速启动)
+[![Syntax CI](https://github.com/cocoany/yolo-fast-label/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cocoany/yolo-fast-label/actions/workflows/ci.yml)
+[![GitHub stars](https://img.shields.io/github/stars/cocoany/yolo-fast-label?style=flat&logo=github)](https://github.com/cocoany/yolo-fast-label/stargazers)
+
+**简体中文** | [English](README.en.md)
+
 一个本地运行的 YOLO 闭环标注与主动学习工作台：**人工标注 → 数据增强 → 训练 → 批量预标 → 复查 → 导出 → 再训练**。后端使用 FastAPI，前端是无需构建的原生 HTML / CSS / JavaScript，面向 Windows 单机使用，数据默认保存在本机。
 
-当前版本：**v0.14.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
+<img src="docs/screenshots/demo.gif" width="900" alt="标循环 9 秒演示：标注 → 训练 → 预标 → 复查 → 导出">
 
-许可证：**AGPL-3.0-or-later** · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方许可声明](THIRD_PARTY_NOTICES.md) · [更新日志](CHANGELOG.md)
+当前版本：**v0.14.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md) · [更新日志](CHANGELOG.md)
+
+许可证：**AGPL-3.0-or-later** · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方许可声明](THIRD_PARTY_NOTICES.md)
+
+## 为什么是标循环
+
+- **一个本地工作台，从标注走到再训练**：不用在标注工具、训练脚本、预标脚本和导出脚本之间来回切换。
+- **模型先画，人只做判断**：预标注结果全部是草稿；只有人工确认或确认无目标的图片才会进入训练集。
+- **高置信可批量接受，但人工改过的框不会被批量误收**：修改任意框后该框的旧模型置信度失效；只有整张草稿的所有框都保留模型分数且全部达到阈值，才允许整图批量确认，空结果草稿不会被批量接受。
+- **多模型叠加预标**：一个模型标不全时，叠加第二个模型只替换指定类别的旧模型框，其他类别框和所有手动框保留。
+- **数据、训练、导出默认留在本机**：图片与标注保存在本地 `studio_data/`；只有公开模型搜索、模型下载和你主动配置的 AI 接口会访问外部网络。
+
+## 和常见工具的定位差异
+
+| | 标循环 · Label Loop | Label Studio | CVAT | Roboflow | Supervisely |
+|---|---|---|---|---|---|
+| 形态 | 本地单机 Web 工作台，Windows 一键脚本 | 通用标注平台，可自托管 | 自托管（Docker） | 云端平台为主 | 平台 / 企业自托管 |
+| 上手门槛 | 解压 + Python venv，无需账号 / Docker | 需部署，扩展功能常配 Docker / ML backend | 需 Docker，自托管配置较多 | 注册账号，使用云服务 | 注册账号 / 企业部署 |
+| 模型预标 | 内置，项目模型或自定义 `.pt` | ML backend 支持 | 支持模型辅助标注 | 支持 | 支持 |
+| 应用内直接训练 YOLO | ✅ 内置训练、模型血缘、快照 | 需外部训练 / 企业版流程 | 需外部训练或集成 | ✅ 云端训练 | ✅ 平台内训练（按方案） |
+| 训练与导出共用同一套增强方案 | ✅ 24 项参数，训练 / 离线导出一致 | 取决于后端配置 | 不以此为主要流程 | ⚠️ 预处理 / 增强分别配置 | ⚠️ 取决于流程 |
+| 数据默认完全留在本机 | ✅ | ✅（自托管时） | ✅（自托管时） | ❌ 云端 | ⚠️ 取决于部署 |
+| 多人协作 / 权限 / 多任务 | ❌ 单用户 | ✅ | ✅ | ✅ | ✅ |
+| 任务类型 | 仅目标检测（TXT / XML / JSON 导出） | 图像 / 文本 / 音频等 | 图像 / 视频 / 3D 等 | 多类检测 / 分类 / 分割等 | 多类视觉任务 |
+
+> 上表用于说明产品定位，不是完整功能评测；各平台功能、部署方式与许可会变化，以官方最新文档为准（核对日期：2026-12-31）。
+
+**适合**：个人开发者、小团队、Windows 桌面、数据不能出网的 YOLO 目标检测项目。  
+**不适合**：需要多人分角色 / 权限 / 审批的团队，或需要分割 / 姿态 / OBB / 视频等任务的项目；当前只支持目标检测，Linux / macOS 可手工运行但文件夹选择行为未完整验证。
+
+## 界面截图
 
 ![标注工作台](docs/screenshots/label.png)
 
@@ -111,6 +149,7 @@ run_studio.py                 Studio 启动入口
 launch_studio.py              后台启动、就绪检查与复用检测
 打开工具.bat / start_studio.bat Windows 启动脚本
 requirements.txt              Python 依赖
+README.en.md                  English README
 LICENSE                       AGPL-3.0-or-later 完整许可证文本
 CONTRIBUTING.md               贡献指南
 SECURITY.md                   安全政策与漏洞报告方式
@@ -137,7 +176,9 @@ studio_web/                   前端
   app.js                      页面渲染、画布编辑器、搜索与 API 调用
   styles.css
 
-docs/                         操作教程与界面截图
+docs/                         操作教程、界面截图与展示素材
+docs/screenshots/demo.gif      9 秒流程演示（合成数据）
+docs/assets/social-preview.png 社交分享预览图（1280×640）
 .agents/skills/               Agent Skill：公开 YOLO 模型搜索
 ```
 
