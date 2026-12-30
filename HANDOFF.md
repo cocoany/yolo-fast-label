@@ -1,6 +1,6 @@
 # 交接文档 · 标循环 / Label Loop
 
-版本：**v0.13.1**
+版本：**v0.13.2**
 
 仓库：<https://github.com/cocoany/yolo-fast-label>
 
@@ -147,7 +147,7 @@ python -m venv .venv
 
 实现要点：
 
-- 搜索词流程：当前 AI 接口通过 OpenAI 兼容的 `/chat/completions` 先把查询翻译成英文（`query_en`），再生成相关英文检索词；各来源用英文词并行检索；随后 AI 对候选按相关度重排，并依据模型 title / description / classes / license / metrics / architecture 生成中文模型名和 2–3 句中文简介。中文名称写在 `title_zh`，中文简介写在 `summary`，原 `title` / `original_title` 保留在副标题。AI 返回的 `中文：` 前缀会被清理。未配置 AI Key 或 AI 失败时使用内置中文词典（如 `鱼类 → fish / fishery / fisheries / aquaculture / seafood`）扩展，并以确定性规则生成中文标题（如“鱼类目标检测模型”）和中文摘要；不可能离线翻译任意英文 README，因此具体名称和简介质量依赖当前 AI 接口。
+- 搜索词流程：当前 AI 接口通过 OpenAI 兼容的 `/chat/completions` 先把查询翻译成英文（`query_en`），再生成相关英文检索词；各来源用英文词并行检索；随后 AI 对候选按相关度重排，并依据模型 title / description / classes / license / metrics / architecture 生成中文模型名和 2–3 句中文简介。中文名称写在 `title_zh`，中文简介写在 `summary`，原 `title` / `original_title` 保留在副标题。AI 返回的 `中文：` 前缀会被清理。未配置 AI Key 或 AI 失败时使用内置中文词典（如 `鱼类 → fish / fishery / fisheries / aquaculture / seafood`）扩展，并由 `_fallback_intro` 从查询目标、架构、任务、模型说明中的用途 / 场景、训练信息（COCO 预训练权重、输入尺寸、训练轮数）、数据规模（视频帧、标注框、类别数）和指标生成可读的中文介绍，而非只罗列热度 / 许可 / 作者。中文标题仍为“鱼类目标检测模型”这类规则名称；确定性规则不能逐句翻译任意英文 README，因此更具体、更自然的中文名称和简介仍依赖 AI。
 - 架构识别：`_detect_architecture` 从模型名、tags、README/描述、权重文件名等识别规范化的 `YOLO26s`、`YOLO11n`、`YOLOv8n`、`YOLOX`、`YOLOE` 等；Platform 额外请求模型详情读取 `baseModel` / `metrics`，Hugging Face 抓取模型 README（`raw/main/README.md`）作为简介素材，ModelScope 抓取模型详情里的 `ReadMeContent` / `ChineseName` / `License`。来源没有标注版本时 `architecture` 返回空字符串，前端显示“YOLO 版本未标注”，不做猜测。
 - 各 provider 并行查询；返回统一的模型卡片字段。公开页面来源使用 `requests` + `lxml` / Markdown 解析，不依赖后端启动浏览器。
 - 非 Platform 来源要有显式关键词命中才进入结果；Platform 使用相关度接口返回，在最终结果中为每个有命中的来源至少保留一张卡片（`MAX_RESULTS = 36`），保证“全平台”不会因排序截断而丢掉整个来源。
@@ -162,7 +162,7 @@ python -m venv .venv
 - **设置数据模型（v0.13.1）**：顶层仅保留默认 DeepSeek 的 `ai_base_url` / `ai_model` / `ai_api_key`，以及 `ai_active_id`、`ai_providers`（额外 OpenAI 兼容接口：id/name/base_url/model/api_key）、`platform_credentials`（type/api_key/username）。`_public_config` 只返回 `ai`、`ai_default`、`ai_providers`、`platform_credentials`、`providers` 等公开视图，任何 `api_key` 都不返回；不再返回顶层 `huggingface` / `roboflow` / `modelscope` / `github` / `kaggle` / `hf_endpoint`。旧 flat 配置在 `platform_credentials` 缺失时会迁移为平台凭据（不迁移 `hf_endpoint`，HF 端点固定）；显式空列表不再回填旧字段。
 - **设置 UI**：固定只显示默认 DeepSeek 的 API 地址、模型名和 Key；其他 AI 接口与平台凭据初始为空，通过“＋ 添加 AI 接口”/“＋ 添加平台 API”手动添加，可删除、切换当前 AI。默认 AI 与额外 AI 均可设为当前；Key 输入不回显，已保存的 Key 留空表示保持不变。`update_config` 按 id/type 合并旧 Key；提交的 `ai_providers` / `platform_credentials` 列表是完整列表，省略的项即删除；`clear_keys: true` 清空默认 Key、额外 AI 和平台凭据（接口能力，UI 不默认暴露全量清除按钮）。新增项校验 API 地址必须以 `http://` 或 `https://` 开头，额外 AI 必须有地址、模型名和 Key；Kaggle 必须有用户名和 Key。
 - **隐私**：前端只在本次设置窗口的 JS/内存中保留用户正在输入的 Key；生成 HTML 时不把 Key 写入 `value` 属性，重绘时通过 DOM `.value` 恢复。保存后密钥只存在于后端配置，浏览器只拿“是否配置”。
-- **限制**：Roboflow 与真实 AI 提供方的在线调用未在真实 Key 下完整验证；AI 流程使用本地 mock OpenAI 接口测试。无 AI 时只能给出规则化中文标题 / 摘要。不同平台接口 / 反爬策略可能变化，出错时 UI 显示来源 `error` 状态并保留其他来源结果。
+- **限制**：Roboflow 与真实 AI 提供方的在线调用未在真实 Key 下完整验证；AI 流程使用本地 mock OpenAI 接口测试。无 AI 时标题为规则名称，简介由模型说明中的结构化事实拼接生成（可读但不是逐句翻译）。不同平台接口 / 反爬策略可能变化，出错时 UI 显示来源 `error` 状态并保留其他来源结果。
 
 要新增来源：在 `PROVIDER_META` 加元数据，在 `_PROVIDER_FUNCTIONS` 加 provider 函数，使用 `_make_item` 生成统一卡片；需要下载时在 `_resolve_download` / `download_result` 分支解析。不要在结果中直接信任前端传入的 URL。
 
@@ -179,6 +179,7 @@ python -m venv .venv
 - **下载进度**：浏览器真实点击首卡下载 Platform 权重（5,467,973 字节）：后端状态从 queued 到 downloading，捕获到真实中间进度 4% → 9% → 14% → 19% → … → 86% → 91% → 95% → 100%，按钮显示“下载中 4%”等，进度条 width / aria-valuenow 与百分比一致，字节进度显示“256 KB / 5.2 MB”等；完成后进度条消失、显示保存路径、按钮“已下载”、出现“载入预标”。这是本轮实际下载验证（此前大文件未跑完）。
 - **同步兼容**：通过 `model_search_cli.py --base-url http://127.0.0.1:8766 status` 验证新配置状态输出；通过 CLI 同步下载 GitHub 6,258,595 字节 `.pt` 到隔离目标目录成功。
 - **页面布局**：搜索“鱼”后检查 meta 与来源 chips / 卡片列表不重叠；修正 flex 子项收缩导致 meta 第二行被 chips 覆盖的问题。页面无 JS 异常。
+- **v0.13.2 无 AI 简介补全**：正式服务当前未配置 AI Key，实测搜索“鱼”时首卡（Hugging Face `berkimren/lambari-fish-counting-yolo26s-640-v1`）的 `summary` 从“目标检测模型：基于 YOLO26s 架构 · 热度 · 许可 · 作者”升级为：“这是一款面向水产养殖场景的鱼类检测与计数模型，基于 YOLO26s 架构。训练信息：基于 COCO 预训练权重，输入尺寸为 640 像素，训练约 100 轮。模型说明中的训练数据包含 776 帧、5,649 个标注框。模型列出 1 个类别。说明中记录的指标为 mAP50 99.3%、mAP50-95 88.5%。可直接载入工具用于批量预标，也可作为后续微调的起点。” 同时验证 Platform 罗非鱼新鲜度模型的回退简介包含“罗非鱼检测与新鲜度识别”“YOLO26n”“4 个类别”“mAP50 99.0% / mAP50-95 75.0%”；单元测试确认已经由 AI 生成的 `summary` 不会被回退逻辑覆盖。正式项目数据未改动。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
 还没有自动化测试套件。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。
@@ -187,7 +188,7 @@ python -m venv .venv
 
 1. **许可证未定**：仓库没有 `LICENSE`；Ultralytics 生态常涉及 AGPL-3.0，商业闭源使用及第三方模型许可需逐项确认后再公开。
 2. **Roboflow**：需要真实 Key 才能测试搜索和下载；Cloudflare 会阻止普通页面爬取，所以使用官方 API / SDK 端点。
-3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时中文标题 / 摘要为规则回退，不等同于翻译。
+3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时中文标题为规则名称、简介为结构化事实拼接，不等同于逐句翻译。
 4. **格式兼容**：预标只接受 Ultralytics 兼容的目标检测 `.pt`。MMYOLO、PaddleDetection、ONNX、NVIDIA TAO 的卡片主要用于基础模型发现；分割 / 姿态 / OBB 等任务也只作为候选，不能直接预标。
 5. **来源接口**：公开模型站点可能改版、限流或需要登录；参数错误、反爬或网络异常只影响该来源并显示为来源错误。Platform 的签名权重下载可能较慢。
 6. **架构未标注**：部分社区模型和基础模型库没有说明基础 YOLO 版本，卡片会显示“YOLO 版本未标注”；只有元数据明确给出时才识别，不从无关文本猜测。

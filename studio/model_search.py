@@ -2318,6 +2318,164 @@ def _chinese_subject(query: str) -> str:
     return ""
 
 
+def _display_subject(query: str, text: str = "") -> str:
+    subject = _chinese_subject(query)
+    subject = {"鱼": "鱼类", "鸟": "鸟类", "虫": "昆虫"}.get(subject, subject)
+    low = str(text or "").lower()
+    if subject in ("", "鱼类"):
+        if "dead fish" in low:
+            return "死鱼"
+        if "tilapia" in low:
+            return "罗非鱼"
+    if not subject:
+        for needle, label in (
+            ("safety helmet", "安全帽"),
+            ("hard hat", "安全帽"),
+            ("reflective vest", "反光衣"),
+            ("traffic sign", "交通标志"),
+            ("license plate", "车牌"),
+            ("safety vest", "反光衣"),
+            ("fire", "火焰"),
+            ("smoke", "烟雾"),
+        ):
+            if needle in low:
+                return label
+    return subject
+
+
+def _fallback_percent_metric(description: str, key: str) -> Optional[float]:
+    low = str(description or "").lower()
+    if key == "mAP50":
+        pattern = r"map(?:@|_)50(?!-95)[^0-9%]{0,14}(\d+(?:\.\d+)?)\s*%"
+    else:
+        pattern = r"map(?:@|_)50-95[^0-9%]{0,14}(\d+(?:\.\d+)?)\s*%"
+    match = re.search(pattern, low)
+    if not match:
+        return None
+    value = _as_float(match.group(1))
+    if value is not None and 0 < value <= 100:
+        return value
+    return None
+
+
+def _fallback_metric(item: Dict[str, Any], key: str) -> Optional[float]:
+    metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+    for metric_key in (key, key.lower(), key.replace("mAP", "map"), key.replace("mAP", "map").lower()):
+        value = _as_float(metrics.get(metric_key))
+        if value is not None and value > 0:
+            return value * 100.0 if value <= 1.0 else value
+    return _fallback_percent_metric(str(item.get("description") or ""), key)
+
+
+def _fallback_intro(item: Dict[str, Any], query: str) -> str:
+    """Write a truthful Chinese introduction without requiring an AI provider.
+
+    With an AI key the reranker writes a fuller translation of the source
+    description. Without a key, this deterministic fallback still produces a
+    readable introduction from the query target, architecture, task, training
+    facts, dataset size and reported metrics instead of only listing labels.
+    """
+    architecture = item.get("architecture") or ""
+    task_label = TASK_LABELS.get(item.get("task"), "目标检测")
+    description = _as_clean_str(item.get("description"), 1200)
+    text = " ".join([
+        description,
+        str(item.get("title") or ""),
+        str(item.get("original_title") or ""),
+        " ".join(str(tag) for tag in item.get("tags") or []),
+        " ".join(str(name) for name in item.get("classes") or []),
+    ]).lower()
+    if not any(word in text for word in ("detect", "segment", "pose", "obb", "classif")):
+        text += " " + str(item.get("task") or "detect")
+
+    friendly = description.replace("\r", " ").replace("\n", " ")
+    friendly = re.sub(r"\s+", " ", friendly).strip()
+    if len(re.findall(r"[\u3400-\u9fff]", friendly)) >= 20:
+        sentences = [part.strip() for part in re.split(r"(?<=[。！？!?])", friendly) if part.strip()]
+        chinese = [part for part in sentences if len(re.findall(r"[\u3400-\u9fff]", part)) >= 4]
+        intro = "".join(chinese[:2])[:280]
+        if intro:
+            if architecture and architecture.lower() not in intro.lower():
+                intro = intro.rstrip("。") + "。模型基于 %s 架构。" % architecture
+            return _append_compatibility(intro, item)[:460]
+
+    subject = _display_subject(query, text)
+    extras: List[str] = []
+    if re.search(r"\bcount(?:ing|s)?\b", text):
+        extras.append("计数")
+    if re.search(r"\bfresh(?:ness)?\b", text):
+        extras.append("新鲜度识别")
+    action = "检测" if item.get("task") in (None, "detect") else task_label
+    if extras:
+        action += "与" + "、".join(extras)
+    qualifiers: List[str] = []
+    if "grayscale" in text or "greyscale" in text:
+        qualifiers.append("灰度图像")
+    if "underwater" in text:
+        qualifiers.append("水下场景")
+    if re.search(r"\baquaculture\b|\brecirculating\s+aquaculture\b|\br\.?a\.?s\.?\b|fish farm", text):
+        qualifiers.append("水产养殖场景")
+    if subject:
+        if qualifiers:
+            lead = "这是一款面向%s的%s%s模型" % ("、".join(dict.fromkeys(qualifiers)), subject, action)
+        else:
+            lead = "这是一款用于%s%s的模型" % (subject, action)
+    else:
+        lead = "这是一款%s模型" % task_label
+    first = lead + ("，基于 %s 架构。" % architecture if architecture else "。")
+
+    training: List[str] = []
+    if re.search(r"coco[- ]pretrained|pretrained (?:on|from) coco|from coco-pretrained|from coco pretrained", text):
+        training.append("基于 COCO 预训练权重")
+    resolution = re.search(r"\b(?:at|imgsz\s*[=:]?|image size\s*[=:]?)?\s*([3456]\d{2})\s*(?:px|pixels?)\b", text)
+    if resolution:
+        training.append("输入尺寸为 %s 像素" % resolution.group(1))
+    epochs = re.search(r"\b(?:up to\s+)?(\d{1,4})\s*epochs?\b", text)
+    if epochs:
+        training.append("训练约 %s 轮" % epochs.group(1))
+    sentences = [first]
+    if training:
+        sentences.append("训练信息：%s。" % "，".join(training))
+
+    frames = re.search(r"([\d,]{2,})\s+(?:video\s+)?frames\b", text)
+    boxes = re.search(r"([\d,]{3,})\s+(?:bounding\s+)?boxes\b", text)
+    dataset_facts: List[str] = []
+    if frames:
+        dataset_facts.append("%s 帧" % frames.group(1))
+    if boxes:
+        dataset_facts.append("%s 个标注框" % boxes.group(1))
+    if dataset_facts:
+        sentences.append("模型说明中的训练数据包含 %s。" % "、".join(dataset_facts))
+    classes_count = len(item.get("classes") or [])
+    if not classes_count:
+        class_match = re.search(r"\b(\d{1,3})\s+class(?:es)?\b", text)
+        if class_match:
+            classes_count = int(class_match.group(1))
+    if classes_count:
+        sentences.append("模型列出 %d 个类别。" % classes_count)
+    map50 = _fallback_metric(item, "mAP50")
+    map50_95 = _fallback_metric(item, "mAP50-95")
+    metric_bits: List[str] = []
+    if map50 is not None:
+        metric_bits.append("mAP50 %.1f%%" % map50)
+    if map50_95 is not None:
+        metric_bits.append("mAP50-95 %.1f%%" % map50_95)
+    if metric_bits:
+        sentences.append("说明中记录的指标为 %s。" % "、".join(metric_bits))
+    return _append_compatibility("".join(sentences), item)[:460]
+
+
+def _append_compatibility(text: str, item: Dict[str, Any]) -> str:
+    text = str(text or "").rstrip()
+    if text and not text.endswith(("。", "！", "？", ".", "!", "?")):
+        text += "。"
+    if item.get("download_available") and item.get("compatibility") == "native":
+        return text + "可直接载入工具用于批量预标，也可作为后续微调的起点。"
+    if item.get("download_available"):
+        return text + "可下载权重，用于后续转换或进一步验证。"
+    return text + "当前仅有来源页面，需要到原站查看获取方式。"
+
+
 def _localize_items(items: List[Dict[str, Any]], query: str) -> None:
     """Guarantee a Chinese title and summary even when no AI provider is set."""
     subject = _chinese_subject(query)
@@ -2331,8 +2489,8 @@ def _localize_items(items: List[Dict[str, Any]], query: str) -> None:
                 item["title_zh"] = architecture + " " + task_label + "模型"
             else:
                 item["title_zh"] = "公开" + task_label + "模型"
-        if not item.get("summary"):
-            item["summary"] = _chinese_summary(item)
+        if not item.get("ai_enriched"):
+            item["summary"] = _fallback_intro(item, query)
         # Architecture may be explicitly supplied by a provider but missing on
         # older cached objects; keep one final deterministic pass.
         if not item.get("architecture"):

@@ -5805,7 +5805,7 @@ function tutorialHtml() {
         <p class="guide-side-note">本教程会随界面一起更新，不需要联网。</p>
       </aside>
       <section class="guide-main">
-        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.1</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
+        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.2</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
         <div class="guide-content" id="guideContent">${sections.join("")}</div>
       </section>
     </div>
