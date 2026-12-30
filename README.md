@@ -4,6 +4,8 @@
 
 当前版本：**v0.14.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
 
+许可证：**AGPL-3.0-or-later** · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方许可声明](THIRD_PARTY_NOTICES.md) · [更新日志](CHANGELOG.md)
+
 ![标注工作台](docs/screenshots/label.png)
 
 ## 功能概览
@@ -83,6 +85,7 @@ python -m venv .venv
 - `studio_data/`、`training/`、`exports/`、`output/`、`test/`、模型权重（`*.pt` / `*.pth` / `*.onnx`）、日志、本机 API Key 和 `.claude/` 等本地配置均在工作区忽略规则中。
 - 对外发布前请保留 `.gitignore` 的排除规则；不要把测试项目、客户图片、内部训练集、作者账号、个人路径或 API Key 提交到仓库。
 - 提交问题时如果必须附日志或截图，请先移除项目名称、文件名、本机路径和 API Key。
+- 服务默认只监听 `127.0.0.1`，目前没有用户认证；不要把服务直接暴露到公网或不受信任的网络。只加载来源可信的 `.pt` 模型权重，更多说明见 [SECURITY.md](SECURITY.md)。
 
 ## 模型搜索 Agent Skill
 
@@ -108,6 +111,13 @@ run_studio.py                 Studio 启动入口
 launch_studio.py              后台启动、就绪检查与复用检测
 打开工具.bat / start_studio.bat Windows 启动脚本
 requirements.txt              Python 依赖
+LICENSE                       AGPL-3.0-or-later 完整许可证文本
+CONTRIBUTING.md               贡献指南
+SECURITY.md                   安全政策与漏洞报告方式
+CODE_OF_CONDUCT.md            社区行为准则
+THIRD_PARTY_NOTICES.md        第三方组件、模型来源与许可说明
+CHANGELOG.md                  更新日志
+.github/                      Issue / Pull Request 模板与语法检查 CI
 
 studio/                       后端（FastAPI）
   app.py                      页面服务和 API 路由
@@ -135,8 +145,11 @@ docs/                         操作教程与界面截图
 
 ```powershell
 node --check studio_web\app.js
-.\.venv\Scripts\python.exe -m py_compile studio\app.py studio\model_search.py
+.\.venv\Scripts\python.exe -m compileall -q studio
+.\.venv\Scripts\python.exe -m py_compile run_studio.py launch_studio.py
 ```
+
+GitHub Actions 会在 Python 3.8 和 Node.js 20 上执行同类语法检查（`.github/workflows/ci.yml`）。当前还没有完整的自动化测试套件，行为性改动请在隔离数据目录上手工验证受影响的流程。
 
 UI 联调建议用隔离数据目录，不要直接对正式 `studio_data/` 做破坏性测试：
 
@@ -149,7 +162,14 @@ $env:STUDIO_DATA_DIR = "D:\temp\studio_ui_test"   # 复制一份 studio_data 后
 
 ## 许可证
 
-当前仓库尚未附带 `LICENSE` 文件。项目与 Ultralytics 生态配合使用；Ultralytics 官方 YOLO 代码 / 权重的常见许可为 AGPL-3.0，商业闭源使用及其它第三方模型的许可条件需分别确认。**在公开开源发布前，维护者需要确定整体许可证并补充 LICENSE 文件。**
+本项目采用 **GNU Affero General Public License v3.0 或任何更晚版本**（SPDX：`AGPL-3.0-or-later`）。完整条款见 [LICENSE](LICENSE)。
+
+- 你可以免费使用、修改、分发和商用，但分发修改版时须按 AGPL 提供对应源代码，并让整个作品继续按 AGPL 授权。
+- 如果你修改了本项目并通过网络向用户提供交互服务，须以显著方式向这些用户提供对应源代码，即使你并没有分发安装包。
+- 本项目的关键依赖 Ultralytics YOLO 采用 AGPL-3.0 / Enterprise 双许可。若要把 Ultralytics YOLO 用于闭源商业产品、私有内部工具、SaaS 或嵌入式设备而不愿按 AGPL 开源整个项目，需要自行取得 Ultralytics 的商业许可。
+- 第三方模型、公共模型平台上的权重和数据集有各自的许可证，不在本项目许可证的覆盖范围内；本仓库不包含模型权重。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+参与贡献请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；发现问题请按 [SECURITY.md](SECURITY.md) 处理安全漏洞；社区交流请遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ## 致谢
 

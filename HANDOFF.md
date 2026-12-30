@@ -193,7 +193,7 @@ python -m venv .venv
 
 ## 7. 已知限制与待办
 
-1. **许可证未定**：仓库没有 `LICENSE`；Ultralytics 生态常涉及 AGPL-3.0，商业闭源使用及第三方模型许可需逐项确认后再公开。
+1. **许可证已确定**：项目采用 AGPL-3.0-or-later（见 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。Ultralytics YOLO 为 AGPL-3.0 / Enterprise 双许可，闭源商业产品、私有内部工具、SaaS 或嵌入式使用需另行取得 Ultralytics 商业许可；第三方模型 / 数据集许可仍需逐项确认。
 2. **Roboflow**：需要真实 Key 才能测试搜索和下载；Cloudflare 会阻止普通页面爬取，所以使用官方 API / SDK 端点。
 3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时卡片主标题为来源网页原名（可能是英文），没有“AI 中文名”副标题，简介为中文结构化事实拼接，不等同于逐句翻译。
 4. **格式兼容**：预标只接受 Ultralytics 兼容的目标检测 `.pt`。MMYOLO、PaddleDetection、ONNX、NVIDIA TAO 的卡片主要用于基础模型发现；分割 / 姿态 / OBB 等任务也只作为候选，不能直接预标。
@@ -227,14 +227,16 @@ git push -u github main
 ```
 
 - 提交作者建议使用 GitHub noreply 地址，不填个人邮箱。
-- GitHub 仓库当前可以是私有状态；公开前先完成许可证决定、隐私复核和一次干净的 `git status`。
+- GitHub 仓库当前可以是私有状态；公开前先完成许可证 / 第三方声明核对、隐私复核和一次干净的 `git status`。
 - 修改文档或代码后务必确认没有把 `model_search_config.json`、导出的测试结果、浏览器测试截图或生成日志误加入暂存区。
+- **开源材料（2026-12-31）**：已加入 `LICENSE`（AGPL-3.0-or-later 全文）、`THIRD_PARTY_NOTICES.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`，以及 `.github/` 下的 Issue / PR 模板和基础语法检查 CI。README 与本文件已同步。仓库仍为私有测试状态；公开发布前请确认包含这些材料，并再次检查不含私有数据、权重或密钥。
+- `docs/专利可行性初步检索.md` 是内部专利调研，不属于用户文档；发布干净副本时建议排除。
 
 ## 9. 下一步建议
 
-1. 决定 LICENSE（考虑 AGPL-3.0 兼容性）并加入仓库。
+1. ✅ 已选定 AGPL-3.0-or-later 并加入 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。如将来要做 AGPL 之外的商业双许可，需要另行处理贡献者授权和 Ultralytics 商业许可。
 2. 为 `model_search`、导出和任务队列补一套轻量自动化测试（至少请求 mock 测试与核心纯函数测试）。
-3. 加入 GitHub Actions 做 Python 编译 / JavaScript 语法检查。
+3. ✅ 已加入 `.github/workflows/ci.yml` 做 Python 编译 / JavaScript 语法检查；仍需补充第 2 项中的核心单元测试与回归测试。
 4. 在获得 API Key 后实际验证 Roboflow 和真实 AI 接口，并记录示例配置。
 5. 在获得真实 DeepSeek / 其他 OpenAI 兼容 Key 后验证中文标题、简介和重排效果；为更多领域补充离线中文词典回退。
 6. 将用户可见的版本号和 `studio/__init__.py` 保持同步；升级前端静态资源时同时更新 `studio_web/index.html` 的 `?v=` 查询参数。

@@ -1,0 +1,72 @@
+name: 问题报告
+description: 报告可复现的 bug、崩溃或异常行为
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先搜索是否已有相同问题，并移除 API Key、Token、真实图片/标注、个人路径和内网地址。
+        如果是安全漏洞，请不要在这里公开，改用仓库的私有漏洞报告渠道。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简洁说明发生了什么，以及影响范围。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请提供最小可复现步骤，包括点击位置或 API 请求（如有）。
+      placeholder: |
+        1. 启动服务并进入...
+        2. 点击...
+        3. 看到...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 项目版本
+      placeholder: "例如 v0.14.0"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 操作系统、Python、浏览器、CPU/CUDA、相关依赖版本。
+      placeholder: "Windows 11 / Python 3.8 / Chrome 131 / CPU（或 CUDA 12.x）"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 请只附过去敏后的内容；可使用合成图片复现。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已移除 API Key、Token、真实图片/标注、个人路径和内网地址。
+          required: true
+        - label: 这不是需要私下报告的安全漏洞。
+          required: true
+        - label: 我已阅读并同意遵守项目的 CODE_OF_CONDUCT.md。
+          required: true
+

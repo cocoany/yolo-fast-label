@@ -1,0 +1,53 @@
+name: 功能建议
+description: 建议新功能或现有流程的改进
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先描述遇到的问题，再说明建议的方案；欢迎附上界面草图或合成数据示例，但不要包含真实图片、标注、API Key 或个人路径。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决的问题
+      description: 当前流程哪里不方便或存在风险？请尽量给出具体场景。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的方案
+      description: 你希望系统如何工作？可以描述交互、数据流和预期效果。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 涉及范围
+      multiple: true
+      options:
+        - 标注与复查
+        - 导入 / 导出
+        - 数据增强
+        - 训练与模型
+        - 批量预标 / 模型搜索
+        - 界面与交互
+        - 文档与教程
+        - 其他
+  - type: textarea
+    id: privacy
+    attributes:
+      label: 数据与隐私影响
+      description: 该功能是否需要访问外部网络、上传用户数据或保存额外凭据？请说明。
+  - type: checkboxes
+    id: coc
+    attributes:
+      label: 确认
+      options:
+        - label: 我已阅读并同意遵守项目的 CODE_OF_CONDUCT.md。
+          required: true
+

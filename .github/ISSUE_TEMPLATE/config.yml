@@ -1,0 +1,9 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 私下报告安全漏洞
+    url: https://github.com/cocoany/yolo-fast-label/security/advisories/new
+    about: 请不要在公开 Issue 中披露安全漏洞或附带密钥、真实数据。
+  - name: 使用与操作教程
+    url: https://github.com/cocoany/yolo-fast-label/blob/main/docs/OPERATION_GUIDE.md
+    about: 先查看安装、标注、训练、预标、复查和导出的步骤。
+
