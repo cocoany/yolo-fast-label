@@ -227,9 +227,10 @@ git push -u github main
 ```
 
 - 提交作者建议使用 GitHub noreply 地址，不填个人邮箱。
-- 仓库可见性由维护者在 GitHub 设置中管理；公开前应完成许可证 / 第三方声明核对、隐私复核和一次干净的 `git status`。
+- 仓库已于 2026-12-31 公开发布；后续发布前仍应完成许可证 / 第三方声明核对、隐私复核和一次干净的 `git status`。
 - 修改文档或代码后务必确认没有把 `model_search_config.json`、导出的测试结果、浏览器测试截图或生成日志误加入暂存区。
 - **开源材料（2026-12-31）**：已加入 `LICENSE`（AGPL-3.0-or-later 全文）、`THIRD_PARTY_NOTICES.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`，以及 `.github/` 下的 Issue / PR 模板和基础语法检查 CI，对应提交 `48550e1` 已推送到 `main`。README 与本文件已同步。公开发布前已完成跟踪文件与干净历史的密钥 / 个人路径 / 内部数据扫描、截图核对和语法检查；发布副本不包含私有数据、权重或密钥。
+- **公开发布准备（2026-12-31）**：README 顶部已加入 9 秒演示 GIF、产品定位对比、适合 / 不适合说明与徽章；新增 `README.en.md`、`docs/screenshots/demo.gif`、`docs/assets/social-preview.png`。GitHub Description / Topics 已配置，社交预览已上传，仓库已 Pin 到维护者主页；已创建 5 个贡献者入口 Issue（2 个测试、2 个文档、1 个非 Windows 文件夹选择回退）。`v0.14.0` Release 草稿已准备，等待维护者点击 Publish。
 - `docs/专利可行性初步检索.md` 是内部专利调研，不属于用户文档；发布干净副本时建议排除。
 
 ## 9. 下一步建议
