@@ -211,6 +211,7 @@ python -m venv .venv
 
 ## 8. Git 与发布流程
 
+- **v0.14.1 修复（2026-12-31）**：提交 `63f064a`（Fix stacked draft flags and rapid view navigation）已推送到公开仓库 `main`。本次更新 10 个文件：修复叠加预标草稿同时含手动框与低置信模型框时的复检标记优先级，以及视图加载期间快速点击导航被忽略的问题；同步 README / README.en / CHANGELOG / 操作教程 / Agent Skill 版本。仓库当前 62 个文件 / 约 5.47 MB，保留开源许可证、社区文档、CI 与演示素材；发布副本通过密钥 / 私有项目名 / 测试路径扫描。
 - **v0.14.0 更新（2026-12-31）**：提交 `4f664fb`（Add additive multi-model pre-label stacking）已推送到 `main`。本次在原有 GitHub 干净历史上更新 11 个开源文件，仓库仍为 48 个文件 / 约 4.63 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
 - **v0.13.3 更新（2026-12-31）**：提交 `f3f465d`（Use source-page titles and dataset intros for model cards）已推送到 `main`。本次在原有 GitHub 干净历史上更新 10 个开源文件，仓库仍为 48 个文件 / 约 4.61 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
 - **v0.13.2 更新（2026-12-31）**：提交 `0b12320`（Generate readable Chinese model intros without AI）已推送到 `main`。本次在原有 GitHub 干净历史上更新 8 个开源文件，仓库仍为 48 个文件 / 约 4.60 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
