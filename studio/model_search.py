@@ -1004,6 +1004,7 @@ def _make_item(
         "provider_label": PROVIDER_LABELS.get(provider, provider),
         "source_id": source_id,
         "title": title or source_id,
+        "source_title": title or source_id,
         "original_title": original_title or title or source_id,
         "title_zh": "",
         "summary": summary or "",
@@ -1195,6 +1196,41 @@ def _hf_endpoints(cfg: Optional[Dict[str, Any]] = None) -> List[str]:
     return result
 
 
+def _extract_hf_page_title(content: bytes) -> str:
+    try:
+        document = lxml_html.fromstring(content)
+    except Exception:
+        return ""
+    for h1 in document.xpath('//div[contains(@class,"model-card-content")]//h1')[:1]:
+        text = " ".join(h1.text_content().split())
+        if text:
+            return text[:160]
+    # Fallback: the model card title is usually the last H1 on the page.
+    values = [" ".join(node.text_content().split()) for node in document.xpath("//h1")]
+    values = [value for value in values if value and len(value) <= 200]
+    return values[-1][:160] if values else ""
+
+
+def _extract_ultralytics_page(content: bytes) -> Dict[str, str]:
+    try:
+        document = lxml_html.fromstring(content)
+    except Exception:
+        return {}
+    titles = [" ".join(node.text_content().split()) for node in document.xpath("//h1")]
+    title = next((value for value in titles if value and value.lower() not in ("page not found", "ultralytics platform")), "")
+    description = ""
+    for node in document.xpath('//p[contains(@class,"leading-relaxed")]'):
+        text = " ".join(node.text_content().split())
+        if len(text) >= 24:
+            description = text
+            break
+    if not description:
+        meta = " ".join(document.xpath('//meta[@name="description"]/@content')).strip()
+        if meta and not re.search(r"End-to-end computer vision platform|Explore .* computer vision models", meta, re.I):
+            description = meta
+    return {"title": title[:180], "description": description[:1200], "url": ""}
+
+
 def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     cfg = ctx["cfg"]
     terms = _latin_terms(ctx["terms"], 2)
@@ -1268,6 +1304,15 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
                 data = _json_response(response)
                 if isinstance(data, dict):
                     try:
+                        page = _http_get(
+                            endpoint + "/" + quote(repo_id, safe="/"),
+                            headers={"Accept": "text/html"},
+                            timeout=(6, 14),
+                        )
+                        data["_page_title"] = _extract_hf_page_title(page.content)
+                    except Exception:
+                        data["_page_title"] = ""
+                    try:
                         readme = _http_get(
                             endpoint + "/" + quote(repo_id, safe="/") + "/raw/main/README.md",
                             headers=headers,
@@ -1322,11 +1367,12 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
             classes = [str(value) for value in id2label.values()]
         readme_description = _plain_description(detail.get("_readme") or "")
         description = readme_description or str(card.get("description") or detail.get("description") or "")
+        page_title = str(detail.get("_page_title") or "").strip() or repo_id
         items.append(
             _make_item(
                 "huggingface",
                 repo_id,
-                repo_id,
+                page_title,
                 "https://huggingface.co/" + repo_id,
                 task=task,
                 compatibility=compatibility,
@@ -1441,10 +1487,55 @@ def _provider_ultralytics(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
             for item_id, detail in executor.map(fetch_detail, items):
                 details[item_id] = detail
+
+    def fetch_public_page(item: Dict[str, Any]) -> Tuple[str, Dict[str, str]]:
+        ref = item.get("_download") or {}
+        detail = details.get(item["id"]) or {}
+        dataset = detail.get("dataset") if isinstance(detail.get("dataset"), dict) else {}
+        owner = str(ref.get("owner") or "")
+        project = str(ref.get("project") or "")
+        candidates: List[str] = []
+        if owner and project:
+            if dataset.get("dataset"):
+                dataset_owner = str(dataset.get("owner") or owner)
+                candidates.append(
+                    "%s/%s/datasets/%s" % (base, quote(dataset_owner, safe=""), quote(str(dataset.get("dataset")), safe=""))
+                )
+            candidates.append("%s/%s/%s" % (base, quote(owner, safe=""), quote(project, safe="")))
+        if item.get("url"):
+            candidates.append(str(item["url"]))
+        for page_url in list(dict.fromkeys(candidates)):
+            try:
+                response = _http_get(page_url, headers={"Accept": "text/html"}, timeout=(6, 14))
+                parsed = _extract_ultralytics_page(response.content)
+                if parsed.get("title"):
+                    parsed["url"] = page_url
+                    return item["id"], parsed
+            except Exception:
+                continue
+        return item["id"], {}
+
+    pages: Dict[str, Dict[str, str]] = {}
+    if items:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+            for item_id, page in executor.map(fetch_public_page, items):
+                pages[item_id] = page
+
     for item in items:
         detail = details.get(item["id"]) or {}
         if not detail:
             continue
+        page = pages.get(item["id"]) or {}
+        if page.get("title"):
+            previous_title = str(item.get("title") or "")
+            item["title"] = page["title"]
+            item["source_title"] = page["title"]
+            if previous_title and previous_title != page["title"]:
+                item["original_title"] = previous_title
+            if page.get("url"):
+                item["url"] = page["url"]
+            if page.get("description"):
+                item["description"] = page["description"]
         train_args = detail.get("trainArgs") if isinstance(detail.get("trainArgs"), dict) else {}
         base_model = str(detail.get("baseModel") or train_args.get("model") or "")
         architecture = _detect_architecture(base_model)
@@ -2318,29 +2409,49 @@ def _chinese_subject(query: str) -> str:
     return ""
 
 
-def _display_subject(query: str, text: str = "") -> str:
+def _domain_subject(text: str) -> str:
+    low = str(text or "").lower()
+    for pattern, label in (
+        (r"dead[\s_-]*fish", "死鱼"),
+        (r"tilapia", "罗非鱼"),
+        (r"safety[\s_-]*helmet|hard[\s_-]*hat", "安全帽"),
+        (r"reflective[\s_-]*vest|safety[\s_-]*vest", "反光衣"),
+        (r"traffic[\s_-]*sign|road[\s_-]*sign", "交通标志"),
+        (r"license[\s_-]*plate|number[\s_-]*plate", "车牌"),
+        (r"marine[\s_-]*plastic|plastic[\s_-]*debris|ocean[\s_-]*plastic", "海洋塑料垃圾"),
+        (r"\bflood(?:s|ed|ing)?\b", "洪水"),
+        (r"\b(?:boat|boats|marina|watercraft|vessel|ship|ships)\b", "船只"),
+        (r"\b(?:car|cars|vehicle|vehicles|truck|trucks|suv|suvs|van|vans|automobile|traffic|dashcam)\b", "车辆"),
+        (r"\b(?:person|persons|people|pedestrian|pedestrians|worker|workers)\b", "人员"),
+        (r"\b(?:fire|flame|flames)\b", "火焰"),
+        (r"\b(?:smoke)\b", "烟雾"),
+        (r"\b(?:garbage|trash|waste|rubbish|litter)\b", "垃圾"),
+        (r"\b(?:bottle|bottles)\b", "瓶子"),
+        (r"\b(?:helmet|helmets)\b", "头盔"),
+        (r"\b(?:fish|fishes|fishery|fisheries|aquaculture|seafood)\b", "鱼类"),
+        (r"\b(?:bird|birds)\b", "鸟类"),
+        (r"\b(?:cat|cats)\b", "猫"),
+        (r"\b(?:dog|dogs)\b", "狗"),
+    ):
+        if re.search(pattern, low):
+            return label
+    return ""
+
+
+def _display_subject(query: str, text: str = "", terms: Optional[Iterable[str]] = None) -> str:
+    domain_subject = _domain_subject(text)
+    if domain_subject:
+        return domain_subject
     subject = _chinese_subject(query)
     subject = {"鱼": "鱼类", "鸟": "鸟类", "虫": "昆虫"}.get(subject, subject)
-    low = str(text or "").lower()
-    if subject in ("", "鱼类"):
-        if "dead fish" in low:
-            return "死鱼"
-        if "tilapia" in low:
-            return "罗非鱼"
     if not subject:
-        for needle, label in (
-            ("safety helmet", "安全帽"),
-            ("hard hat", "安全帽"),
-            ("reflective vest", "反光衣"),
-            ("traffic sign", "交通标志"),
-            ("license plate", "车牌"),
-            ("safety vest", "反光衣"),
-            ("fire", "火焰"),
-            ("smoke", "烟雾"),
-        ):
-            if needle in low:
-                return label
-    return subject
+        return ""
+    source_text = str(text or "")
+    if not source_text:
+        return subject
+    needles = [str(term) for term in (terms or []) if term and not re.search(r"[\u3400-\u9fff]", str(term))]
+    needles.append(subject)
+    return subject if any(_hits(source_text, needle) for needle in needles) else ""
 
 
 def _fallback_percent_metric(description: str, key: str) -> Optional[float]:
@@ -2367,7 +2478,7 @@ def _fallback_metric(item: Dict[str, Any], key: str) -> Optional[float]:
     return _fallback_percent_metric(str(item.get("description") or ""), key)
 
 
-def _fallback_intro(item: Dict[str, Any], query: str) -> str:
+def _fallback_intro(item: Dict[str, Any], query: str, terms: Optional[Iterable[str]] = None) -> str:
     """Write a truthful Chinese introduction without requiring an AI provider.
 
     With an AI key the reranker writes a fuller translation of the source
@@ -2399,7 +2510,7 @@ def _fallback_intro(item: Dict[str, Any], query: str) -> str:
                 intro = intro.rstrip("。") + "。模型基于 %s 架构。" % architecture
             return _append_compatibility(intro, item)[:460]
 
-    subject = _display_subject(query, text)
+    subject = _display_subject(query, text, terms)
     extras: List[str] = []
     if re.search(r"\bcount(?:ing|s)?\b", text):
         extras.append("计数")
@@ -2476,21 +2587,26 @@ def _append_compatibility(text: str, item: Dict[str, Any]) -> str:
     return text + "当前仅有来源页面，需要到原站查看获取方式。"
 
 
-def _localize_items(items: List[Dict[str, Any]], query: str) -> None:
-    """Guarantee a Chinese title and summary even when no AI provider is set."""
-    subject = _chinese_subject(query)
+def _localize_items(items: List[Dict[str, Any]], query: str, terms: Optional[Iterable[str]] = None) -> None:
+    """Attach source-specific titles and Chinese summaries without requiring AI."""
     for item in items:
+        source_title = _as_clean_str(
+            item.get("source_title") or item.get("title") or item.get("original_title") or item.get("source_id"), 180
+        )
+        if source_title:
+            item["source_title"] = source_title
         if not item.get("title_zh"):
-            architecture = item.get("architecture") or ""
-            task_label = TASK_LABELS.get(item.get("task"), "目标检测")
-            if subject:
-                item["title_zh"] = subject + task_label + "模型"
-            elif architecture:
-                item["title_zh"] = architecture + " " + task_label + "模型"
+            if source_title:
+                # Use the actual page/card name so different websites do not all
+                # collapse into the same query-derived generic title. AI, when
+                # configured, may still provide a Chinese alias in title_zh.
+                item["title_zh"] = source_title
             else:
-                item["title_zh"] = "公开" + task_label + "模型"
+                architecture = item.get("architecture") or ""
+                task_label = TASK_LABELS.get(item.get("task"), "目标检测")
+                item["title_zh"] = (architecture + " " if architecture else "公开") + task_label + "模型"
         if not item.get("ai_enriched"):
-            item["summary"] = _fallback_intro(item, query)
+            item["summary"] = _fallback_intro(item, query, terms)
         # Architecture may be explicitly supplied by a provider but missing on
         # older cached objects; keep one final deterministic pass.
         if not item.get("architecture"):
@@ -2518,7 +2634,7 @@ def search_models(query: str) -> Dict[str, Any]:
             statuses.append(status)
 
     finalized = _finalize_items(results_raw, terms)
-    _localize_items(finalized, cleaned)
+    _localize_items(finalized, cleaned, terms)
     for item in finalized:
         provider_kept[item["provider"]] = provider_kept.get(item["provider"], 0) + 1
     for status in statuses:
@@ -2528,7 +2644,7 @@ def search_models(query: str) -> Dict[str, Any]:
             status["status"] = "empty"
 
     finalized, rerank_info = _ai_rerank(cfg, cleaned, finalized)
-    _localize_items(finalized, cleaned)
+    _localize_items(finalized, cleaned, terms)
     ai_info["rerank_used"] = bool(rerank_info.get("used"))
     if rerank_info.get("error"):
         ai_info["rerank_error"] = rerank_info["error"]

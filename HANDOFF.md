@@ -1,6 +1,6 @@
 # 交接文档 · 标循环 / Label Loop
 
-版本：**v0.13.2**
+版本：**v0.13.3**
 
 仓库：<https://github.com/cocoany/yolo-fast-label>
 
@@ -147,8 +147,10 @@ python -m venv .venv
 
 实现要点：
 
-- 搜索词流程：当前 AI 接口通过 OpenAI 兼容的 `/chat/completions` 先把查询翻译成英文（`query_en`），再生成相关英文检索词；各来源用英文词并行检索；随后 AI 对候选按相关度重排，并依据模型 title / description / classes / license / metrics / architecture 生成中文模型名和 2–3 句中文简介。中文名称写在 `title_zh`，中文简介写在 `summary`，原 `title` / `original_title` 保留在副标题。AI 返回的 `中文：` 前缀会被清理。未配置 AI Key 或 AI 失败时使用内置中文词典（如 `鱼类 → fish / fishery / fisheries / aquaculture / seafood`）扩展，并由 `_fallback_intro` 从查询目标、架构、任务、模型说明中的用途 / 场景、训练信息（COCO 预训练权重、输入尺寸、训练轮数）、数据规模（视频帧、标注框、类别数）和指标生成可读的中文介绍，而非只罗列热度 / 许可 / 作者。中文标题仍为“鱼类目标检测模型”这类规则名称；确定性规则不能逐句翻译任意英文 README，因此更具体、更自然的中文名称和简介仍依赖 AI。
-- 架构识别：`_detect_architecture` 从模型名、tags、README/描述、权重文件名等识别规范化的 `YOLO26s`、`YOLO11n`、`YOLOv8n`、`YOLOX`、`YOLOE` 等；Platform 额外请求模型详情读取 `baseModel` / `metrics`，Hugging Face 抓取模型 README（`raw/main/README.md`）作为简介素材，ModelScope 抓取模型详情里的 `ReadMeContent` / `ChineseName` / `License`。来源没有标注版本时 `architecture` 返回空字符串，前端显示“YOLO 版本未标注”，不做猜测。
+- 搜索词流程：当前 AI 接口通过 OpenAI 兼容的 `/chat/completions` 先把查询翻译成英文（`query_en`），再生成相关英文检索词；各来源用英文词并行检索；随后 AI 对候选按相关度重排，并依据页面标题 / description / classes / license / metrics / architecture 生成简短中文别名和 2–3 句中文简介。
+- **标题与简介来源（v0.13.3）**：卡片标题不再统一套用查询词。`_make_item` 增加 `source_title` 作为来源网页原名；`title` 同步为原名，`original_title` 保存仓库完整名或原 `项目 / 模型` 组合。Hugging Face 在 API / README 之外抓取模型页，取 `div.model-card-content h1` 文本作为标题（原始页面示例：`lambari-fish-counting-yolo26s-640-v1`、`Yolo11n Fish Detector | Grayscale`）；Ultralytics Platform 在模型详情中读取 `dataset.{owner,dataset}`，进入 `https://platform.ultralytics.com/{owner}/datasets/{dataset}`，取页面任意 `h1` 作为标题、取 `p.leading-relaxed`（回退 `meta[name=description]`，排除平台通用文案）作为简介，并将卡片 `url` 指向该数据集页；没有关联数据集时进入 `/{owner}/{project}` 取项目 `h1`，简介继续使用模型详情中的 `baseModel` / epochs / metrics。其他来源使用自身网页 / 仓库 / 模型详情名称。前端 `h3` 优先显示 `source_title`；AI 生成的 `title_zh` 不再覆盖主标题，而是作为绿色副标题“AI 中文名 · …”显示；`original_title` 作为更小的原名 / 仓库名行。
+- **AI 别名与中文简介**：AI 返回的中文名称仍写入 `title_zh`（清理 `中文：` 前缀），中文简介写入 `summary`，前端始终把 `summary` 放在 `p.model-summary`。未配置 AI Key 或 AI 失败时 `title_zh` 回退为 `source_title`（页面原名，不保证是中文），`_fallback_intro` 从页面 / 模型说明提取用途、场景、架构、训练信息（COCO 预训练权重、输入尺寸、训练轮数）、数据规模（视频帧、标注框、类别数）和指标生成中文介绍。`_domain_subject` 按页面文字识别鱼类、罗非鱼、船只、车辆、洪水、海洋塑料垃圾等主题，避免把搜索“鱼”返回的船只 / 塑料模型误写成鱼类检测；没有明确主题时只写中性的目标检测介绍。
+- 架构识别：`_detect_architecture` 从模型名、tags、README/描述、权重文件名等识别规范化的 `YOLO26s`、`YOLO11n`、`YOLOv8n`、`YOLOX`、`YOLOE` 等；Platform 额外请求模型详情读取 `baseModel` / `metrics`，Hugging Face 抓取模型 README（`raw/main/README.md`）和模型页标题，ModelScope 抓取模型详情里的 `ReadMeContent` / `ChineseName` / `License`。来源没有标注版本时 `architecture` 返回空字符串，前端显示“YOLO 版本未标注”，不做猜测。
 - 各 provider 并行查询；返回统一的模型卡片字段。公开页面来源使用 `requests` + `lxml` / Markdown 解析，不依赖后端启动浏览器。
 - 非 Platform 来源要有显式关键词命中才进入结果；Platform 使用相关度接口返回，在最终结果中为每个有命中的来源至少保留一张卡片（`MAX_RESULTS = 36`），保证“全平台”不会因排序截断而丢掉整个来源。
 - 搜索时 `_RESULT_CACHE` 保存结果约 30 分钟，下载接口按 `result_id` 取回缓存的服务端结果，避免前端伪造任意下载 URL。重启服务会使旧结果 ID 失效。
@@ -179,6 +181,8 @@ python -m venv .venv
 - **下载进度**：浏览器真实点击首卡下载 Platform 权重（5,467,973 字节）：后端状态从 queued 到 downloading，捕获到真实中间进度 4% → 9% → 14% → 19% → … → 86% → 91% → 95% → 100%，按钮显示“下载中 4%”等，进度条 width / aria-valuenow 与百分比一致，字节进度显示“256 KB / 5.2 MB”等；完成后进度条消失、显示保存路径、按钮“已下载”、出现“载入预标”。这是本轮实际下载验证（此前大文件未跑完）。
 - **同步兼容**：通过 `model_search_cli.py --base-url http://127.0.0.1:8766 status` 验证新配置状态输出；通过 CLI 同步下载 GitHub 6,258,595 字节 `.pt` 到隔离目标目录成功。
 - **页面布局**：搜索“鱼”后检查 meta 与来源 chips / 卡片列表不重叠；修正 flex 子项收缩导致 meta 第二行被 chips 覆盖的问题。页面无 JS 异常。
+- **v0.13.3 页面标题 / 简介来源**：隔离目录真实公开搜索“鱼”（无 AI）返回 27 张卡片，`source_title` 有 26 个不同值；Hugging Face 首卡标题为模型卡 H1 `lambari-fish-counting-yolo26s-640-v1`、另一个 HF 卡片标题为 README H1 `Yolo11n Fish Detector | Grayscale`；Ultralytics 罗非鱼卡片标题为数据集页 H1 `Freshness Detection of Nile Tilapia.v11 freshness detection of nile tilapia.yolo26`、`url` 指向 `/joe-mar-closa/datasets/freshness-detection-of-nile-tilapiav11-freshness-detection-of-nile-tilapiayolo26`；`tb-freshness` 卡片标题为 `Tilapia-Bangus Fresh`、来源指向其 `/datasets/tilapia-bangus-fresh`；`boat` 数据集卡片简介为“用于船只检测”，海洋塑料卡片为“用于海洋塑料垃圾检测”，不再把无关来源写成鱼类检测。实际搜索耗时约 8.1 秒（含 Platform 详情和页面抓取）。
+- **v0.13.3 AI 别名与简介**：用本地 mock OpenAI 接口（当前测试 AI）在隔离 UI 搜索“鱼”返回 23 张卡片，22 个不同 `source_title`；所有 `h3` 与 `source_title` 一致，所有 `title_zh` 作为绿色“AI 中文名 · …”副标题显示，`original_title` 为小字原名，`p.model-summary` 与 `summary` 一致。Platform 卡片主标题为数据集页 H1，AI 别名为“新鲜罗非鱼检测”，来源链接指向数据集页；UI 中 `article:nth-child(9) > p` 也显示 AI 生成的中文简介而非旧模板。页面无 JS 异常。
 - **v0.13.2 无 AI 简介补全**：正式服务当前未配置 AI Key，实测搜索“鱼”时首卡（Hugging Face `berkimren/lambari-fish-counting-yolo26s-640-v1`）的 `summary` 从“目标检测模型：基于 YOLO26s 架构 · 热度 · 许可 · 作者”升级为：“这是一款面向水产养殖场景的鱼类检测与计数模型，基于 YOLO26s 架构。训练信息：基于 COCO 预训练权重，输入尺寸为 640 像素，训练约 100 轮。模型说明中的训练数据包含 776 帧、5,649 个标注框。模型列出 1 个类别。说明中记录的指标为 mAP50 99.3%、mAP50-95 88.5%。可直接载入工具用于批量预标，也可作为后续微调的起点。” 同时验证 Platform 罗非鱼新鲜度模型的回退简介包含“罗非鱼检测与新鲜度识别”“YOLO26n”“4 个类别”“mAP50 99.0% / mAP50-95 75.0%”；单元测试确认已经由 AI 生成的 `summary` 不会被回退逻辑覆盖。正式项目数据未改动。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
@@ -188,7 +192,7 @@ python -m venv .venv
 
 1. **许可证未定**：仓库没有 `LICENSE`；Ultralytics 生态常涉及 AGPL-3.0，商业闭源使用及第三方模型许可需逐项确认后再公开。
 2. **Roboflow**：需要真实 Key 才能测试搜索和下载；Cloudflare 会阻止普通页面爬取，所以使用官方 API / SDK 端点。
-3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时中文标题为规则名称、简介为结构化事实拼接，不等同于逐句翻译。
+3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时卡片主标题为来源网页原名（可能是英文），没有“AI 中文名”副标题，简介为中文结构化事实拼接，不等同于逐句翻译。
 4. **格式兼容**：预标只接受 Ultralytics 兼容的目标检测 `.pt`。MMYOLO、PaddleDetection、ONNX、NVIDIA TAO 的卡片主要用于基础模型发现；分割 / 姿态 / OBB 等任务也只作为候选，不能直接预标。
 5. **来源接口**：公开模型站点可能改版、限流或需要登录；参数错误、反爬或网络异常只影响该来源并显示为来源错误。Platform 的签名权重下载可能较慢。
 6. **架构未标注**：部分社区模型和基础模型库没有说明基础 YOLO 版本，卡片会显示“YOLO 版本未标注”；只有元数据明确给出时才识别，不从无关文本猜测。
@@ -197,6 +201,7 @@ python -m venv .venv
 9. **Windows-first**：`打开工具.bat` / `start_studio.bat` 和系统文件夹选择依赖 Windows 桌面；其它平台可手工运行 `run_studio.py`，但文件夹选择窗口行为需再验证。
 10. **安全**：模型搜索结果缓存 ID 和下载任务 ID 只在单进程内存内；若将来部署多 worker，需改为共享存储。不要暴露服务到不可信网络；当前没有用户认证。
 11. **文档同步**：内置教程、`docs/OPERATION_GUIDE.md` 与 README 可能随迭代产生措辞差异；以界面内置教程为主要用户入口。
+12. **网页标题 / 简介解析**：Hugging Face 与 Ultralytics 的标题依赖其模型页 / 数据集页 HTML 结构（`model-card-content h1`、页面 `h1`、`p.leading-relaxed` / meta description）。站点改版时解析可能回退到仓库名、项目名或模型详情事实；搜索会额外请求这些页面，耗时可能增加到约 8–10 秒。
 
 ## 8. Git 与发布流程
 

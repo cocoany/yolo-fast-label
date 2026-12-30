@@ -88,7 +88,10 @@ def print_search(data, limit: int):
         print("  [%s] %s: %s 条%s" % (provider.get("status"), provider.get("label"), provider.get("count"), message))
     print("")
     for index, result in enumerate((data.get("results") or [])[:limit], 1):
-        print("%d. [相关度 %s] %s" % (index, result.get("relevance"), result.get("title_zh") or result.get("title")))
+        source_title = result.get("source_title") or result.get("title") or result.get("id")
+        print("%d. [相关度 %s] %s" % (index, result.get("relevance"), source_title))
+        if result.get("title_zh") and result.get("title_zh") != source_title:
+            print("   中文名/AI 别名: %s" % result.get("title_zh"))
         print("   来源: %s | 任务: %s | 兼容性: %s" % (result.get("provider_label"), result.get("task_label"), result.get("compatibility_label")))
         print("   基础架构: %s" % (result.get("architecture") or "YOLO 版本未标注"))
         print("   原模型/ID: %s" % result.get("source_id"))

@@ -4184,7 +4184,8 @@ function modelSearchProgressHtml(download) {
 function modelSearchCardHtml(result) {
   const ms = state.modelSearch;
   const download = ms.downloads?.[result.id] || null;
-  const title = result.title_zh || result.title || result.source_id;
+  const title = result.source_title || result.title || result.title_zh || result.source_id;
+  const aiAlias = result.title_zh && result.title_zh !== title ? result.title_zh : "";
   const originalTitle = result.original_title && result.original_title !== title ? result.original_title : "";
   const classes = Array.isArray(result.classes) ? result.classes : [];
   const classHtml = classes.length
@@ -4239,6 +4240,7 @@ function modelSearchCardHtml(result) {
       <span class="model-relevance">相关度 ${Number(result.relevance) || 0}</span>
     </div>
     <h3 title="${esc(result.title || "")}">${esc(title)}</h3>
+    ${aiAlias ? `<div class="model-zh-title" title="AI 生成的中文名称">AI 中文名 · ${esc(aiAlias)}</div>` : ""}
     ${originalTitle ? `<div class="model-orig-title" title="${esc(result.original_title || "")}">${esc(originalTitle)}</div>` : ""}
     ${architectureHtml}
     <p class="model-summary">${esc(result.summary || "")}</p>
@@ -4270,7 +4272,7 @@ function modelSearchPanelHtml() {
       <div>
         <p class="eyebrow">OPEN MODEL FINDER</p>
         <h2>找开源 YOLO 模型</h2>
-        <p>输入目标后先翻译成英文、扩展相关词并搜索所有已接入平台，再用中文名称和简介展示；卡片同时标出 YOLO 架构、相关度和真实下载进度。</p>
+        <p>输入目标后先翻译成英文、扩展相关词并搜索所有已接入平台；标题保留 Hugging Face / Ultralytics 等来源网页上的原名，简介用中文概括，并标出 YOLO 架构、来源、相关度和真实下载进度。</p>
       </div>
       <button type="button" class="btn btn-sm model-search-settings-btn" data-action="model-search-settings" title="配置默认 DeepSeek；按需手动添加其他 AI 接口和平台 API 凭据">⚙ API / AI 设置 <span class="model-settings-state">${esc(settingsState)}</span></button>
     </div>
@@ -5805,7 +5807,7 @@ function tutorialHtml() {
         <p class="guide-side-note">本教程会随界面一起更新，不需要联网。</p>
       </aside>
       <section class="guide-main">
-        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.2</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
+        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.3</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
         <div class="guide-content" id="guideContent">${sections.join("")}</div>
       </section>
     </div>

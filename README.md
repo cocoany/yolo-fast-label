@@ -2,7 +2,7 @@
 
 一个本地运行的 YOLO 闭环标注与主动学习工作台：**人工标注 → 数据增强 → 训练 → 批量预标 → 复查 → 导出 → 再训练**。后端使用 FastAPI，前端是无需构建的原生 HTML / CSS / JavaScript，面向 Windows 单机使用，数据默认保存在本机。
 
-当前版本：**v0.13.2** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
+当前版本：**v0.13.3** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
 
 ![标注工作台](docs/screenshots/label.png)
 
@@ -62,7 +62,13 @@ python -m venv .venv
 | ONNX Model Zoo | 传统 YOLOv2 / v3 / v4 ONNX 模型 |
 | NVIDIA TAO | YOLO 基础模型；权重需 NGC 账号从官方下载 |
 
-搜索流程：**中文目标 → AI 翻译成英文 / 生成相关词 → 全平台搜索 → 逐条读取模型元信息和 README → 中文名称、中文简介、相关度重排**。卡片的一级标题是中文名称（例如“新鲜罗非鱼检测”），下方显示中文简介和架构标识（例如“基于 YOLO26n”）；原始模型名、来源、任务、兼容性、类别、指标、许可证和来源链接保留为辅助信息。没有可用 AI Key 时使用内置词典和确定性规则：简介仍会从模型说明中提取用途 / 场景、架构、训练信息（预训练权重、输入尺寸、轮数）、数据规模（帧数、标注框）和指标，写成中文介绍，不是简单罗列元数据；但无法逐句翻译任意英文 README，标题通常是“鱼类目标检测模型”这类通用名称。配置可用的 AI 接口后，标题和简介由 AI 生成，效果更自然、更具体。
+搜索流程：**中文目标 → AI 翻译成英文 / 生成相关词 → 全平台搜索 → 读取来源网页详情 → 中文简介、相关度重排**。卡片标题不再统一套用查询词，而是按网页定名：
+
+- **Hugging Face**：读取模型页 `/owner/repo`，标题取模型卡片里的 `div.model-card-content h1`（如 `lambari-fish-counting-yolo26s-640-v1` 或模型 README 自定义标题 `Yolo11n Fish Detector | Grayscale`）；仓库完整名作为副标题。简介素材来自 README / 模型卡。
+- **Ultralytics Platform**：进入模型的关联数据集页（如 `https://platform.ultralytics.com/joe-mar-closa/datasets/freshness-detection-of-nile-tilapiav11-freshness-detection-of-nile-tilapiayolo26`），标题取页面 `h1`，简介取数据集说明段落；卡片“来源页面”也指向该数据集页。没有关联数据集时进入对应项目页并取项目 `h1`，简介使用模型详情中的训练和指标信息。
+- **其他来源**：使用各自网页 / 仓库 / 模型详情返回的实际名称（GitHub 仓库名、ModelScope 中文名或模型名、Kaggle 标题等），不再全部变成同一个通用标题。
+
+配置可用的 AI 接口后，AI 会在原名下方生成一个简短中文别名（界面标为“AI 中文名 · …”，接口字段为 `title_zh`），并用 2–3 句中文概括网页简介；卡片 `p.model-summary` 始终显示中文简介。没有 AI Key 时，标题仍保留网页原名，简介由模型说明中的用途 / 场景、架构、训练信息（预训练权重、输入尺寸、轮数）、数据规模（帧数、标注框）和指标确定性生成，不是简单罗列元数据。结果卡片保留架构标识（如“基于 YOLO26n”）、来源、任务、兼容性、类别、许可证、相关度和下载进度。
 
 下载通过后端任务执行：界面显示真实进度条（百分比、已下载字节 / 总大小、下载中 / 解压中状态）；服务器没有返回总大小时使用不确定进度动画。下载完成后卡片显示保存路径和“载入预标”按钮（仅 Ultralytics 兼容 `.pt`）。
 
