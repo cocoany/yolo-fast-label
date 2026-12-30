@@ -34,12 +34,38 @@ def api(base: str, path: str, payload=None, timeout: float = 120.0):
 
 
 def print_status(data):
-    print("AI Key: %s (%s / %s)" % ("已配置" if data.get("ai", {}).get("configured") else "未配置", data.get("ai", {}).get("base_url", ""), data.get("ai", {}).get("model", "")))
-    print("Hugging Face: %s (%s)" % ("Token 已配置" if data.get("huggingface", {}).get("token_configured") else "无 Token", data.get("huggingface", {}).get("endpoint", "")))
-    print("Roboflow: %s" % ("API Key 已配置" if data.get("roboflow", {}).get("key_configured") else "需要 API Key"))
-    print("ModelScope: %s" % ("Token 已配置" if data.get("modelscope", {}).get("token_configured") else "无 Token"))
-    print("GitHub: %s" % ("Token 已配置" if data.get("github", {}).get("token_configured") else "无 Token，匿名限额较低"))
-    print("Kaggle: %s" % ("凭据已配置" if data.get("kaggle", {}).get("credentials_configured") else "公开模型可用"))
+    active = data.get("ai", {})
+    default_ai = data.get("ai_default", {})
+    print("当前 AI: %s · %s（%s / %s）" % (
+        active.get("name", ""),
+        "已配置 Key" if active.get("configured") else "未配置 Key",
+        active.get("base_url", ""),
+        active.get("model", ""),
+    ))
+    print("默认 DeepSeek: %s（%s / %s）" % (
+        "已配置 Key" if default_ai.get("configured") else "未配置 Key",
+        default_ai.get("base_url", ""),
+        default_ai.get("model", ""),
+    ))
+    for provider in data.get("ai_providers") or []:
+        print("  额外 AI 接口: %s · %s（%s）" % (
+            provider.get("name", ""),
+            "已配置" if provider.get("configured") else "未配置",
+            provider.get("model", ""),
+        ))
+    credentials = data.get("platform_credentials") or []
+    if credentials:
+        print("手动添加的平台 API:")
+        for item in credentials:
+            username = (" · 用户名 " + item.get("username")) if item.get("username") else ""
+            print("  - %s %s（%s）%s" % (
+                item.get("label", ""),
+                item.get("credential_label", "Token"),
+                "已配置" if item.get("configured") else "未配置",
+                username,
+            ))
+    else:
+        print("平台 API: 未手动添加（公开来源仍可匿名搜索；Roboflow 需要先添加 API Key）")
     print("默认下载目录: %s" % data.get("default_download_path", ""))
     for provider in data.get("providers", []):
         enabled = "可用" if provider.get("enabled") else "需要 Key"
@@ -48,6 +74,8 @@ def print_status(data):
 
 def print_search(data, limit: int):
     print("搜索: %s" % data.get("query", ""))
+    if data.get("query_en"):
+        print("英文检索: %s" % data.get("query_en"))
     print("关键词: %s" % " / ".join(data.get("query_terms", [])))
     ai = data.get("ai") or {}
     if ai.get("used") or ai.get("rerank_used"):
@@ -62,6 +90,7 @@ def print_search(data, limit: int):
     for index, result in enumerate((data.get("results") or [])[:limit], 1):
         print("%d. [相关度 %s] %s" % (index, result.get("relevance"), result.get("title_zh") or result.get("title")))
         print("   来源: %s | 任务: %s | 兼容性: %s" % (result.get("provider_label"), result.get("task_label"), result.get("compatibility_label")))
+        print("   基础架构: %s" % (result.get("architecture") or "YOLO 版本未标注"))
         print("   原模型/ID: %s" % result.get("source_id"))
         print("   结果 ID（下载用）: %s" % result.get("id"))
         if result.get("license"):

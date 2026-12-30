@@ -1,6 +1,6 @@
 # 交接文档 · 标循环 / Label Loop
 
-版本：**v0.13.0**  
+版本：**v0.13.1**  
 仓库：<https://github.com/cocoany/yolo-fast-label>
 
 本文面向后续维护者，说明当前架构、运行方式、发布边界、已知限制和接下来的工作。面向使用者的步骤见 [README.md](README.md) 和 [操作教程](docs/OPERATION_GUIDE.md)。
@@ -127,18 +127,18 @@ python -m venv .venv
 
 ### 公开模型搜索 `studio/model_search.py`
 
-入口：`POST /api/model-search/search`、`POST /api/model-search/download`、`GET/PUT /api/model-search/config`。
+入口：`POST /api/model-search/search`、`POST /api/model-search/download`（同步，供 Agent Skill CLI）、`POST /api/model-search/download/start`、`GET /api/model-search/download/status/{task_id}`、`GET/PUT /api/model-search/config`。
 
 来源与实现方式：
 
 | id | 来源 | 主要访问方式 | 直接下载 |
 |---|---|---|---|
 | `ultralytics` | Ultralytics Platform | 公共 Explore / 模型接口；官方签名文件 URL | `.pt` |
-| `huggingface` | Hugging Face | API；默认 `hf-mirror.com`，可选官方 / Token | `.pt` / `.onnx` 等 |
+| `huggingface` | Hugging Face | API；固定按 `hf-mirror.com` → `huggingface.co`，Token 仅在用户手动添加平台 API 后使用 | `.pt` / `.onnx` 等 |
 | `roboflow` | Roboflow Universe | 官方 `/universe/search` 与 `ptFile`；**需要 API Key** | `.pt` |
 | `modelscope` | ModelScope | 模型搜索 PUT API、仓库文件 API | `.pt` / `.onnx` / `.pth` |
-| `kaggle` | Kaggle Models | 公共模型列表 / 详情 / 下载 API；可选 Basic 凭据 | 下载 tar.gz 后安全解压权重 |
-| `github` | GitHub | 仓库搜索 + Git tree；可选 Token | raw 权重 |
+| `kaggle` | Kaggle Models | 公共模型列表 / 详情 / 下载 API；Basic 凭据由用户手动添加 | 下载 tar.gz 后安全解压权重 |
+| `github` | GitHub | 仓库搜索 + Git tree；Token 由用户手动添加 | raw 权重 |
 | `mmyolo` | MMYOLO | 公开 Model Zoo 文档爬取 | 仅链接 / 需转换 |
 | `paddle` | PaddleDetection | GitHub 模型窗文档爬取 | `.pdparams`，需转换 |
 | `onnx` | ONNX Model Zoo | README 爬取 | 仅链接 |
@@ -146,7 +146,8 @@ python -m venv .venv
 
 实现要点：
 
-- 搜索词先经过内置中文词典（如 `鱼类 → fish / fishery / fisheries / aquaculture / seafood`）；配置 AI Key 后再调用 OpenAI 兼容的 `/chat/completions` 做扩展和重排。AI Key 不配置时仍使用词典与规则排序。
+- 搜索词流程：当前 AI 接口通过 OpenAI 兼容的 `/chat/completions` 先把查询翻译成英文（`query_en`），再生成相关英文检索词；各来源用英文词并行检索；随后 AI 对候选按相关度重排，并依据模型 title / description / classes / license / metrics / architecture 生成中文模型名和 2–3 句中文简介。中文名称写在 `title_zh`，中文简介写在 `summary`，原 `title` / `original_title` 保留在副标题。AI 返回的 `中文：` 前缀会被清理。未配置 AI Key 或 AI 失败时使用内置中文词典（如 `鱼类 → fish / fishery / fisheries / aquaculture / seafood`）扩展，并以确定性规则生成中文标题（如“鱼类目标检测模型”）和中文摘要；不可能离线翻译任意英文 README，因此具体名称和简介质量依赖当前 AI 接口。
+- 架构识别：`_detect_architecture` 从模型名、tags、README/描述、权重文件名等识别规范化的 `YOLO26s`、`YOLO11n`、`YOLOv8n`、`YOLOX`、`YOLOE` 等；Platform 额外请求模型详情读取 `baseModel` / `metrics`，Hugging Face 抓取模型 README（`raw/main/README.md`）作为简介素材，ModelScope 抓取模型详情里的 `ReadMeContent` / `ChineseName` / `License`。来源没有标注版本时 `architecture` 返回空字符串，前端显示“YOLO 版本未标注”，不做猜测。
 - 各 provider 并行查询；返回统一的模型卡片字段。公开页面来源使用 `requests` + `lxml` / Markdown 解析，不依赖后端启动浏览器。
 - 非 Platform 来源要有显式关键词命中才进入结果；Platform 使用相关度接口返回，在最终结果中为每个有命中的来源至少保留一张卡片（`MAX_RESULTS = 36`），保证“全平台”不会因排序截断而丢掉整个来源。
 - 搜索时 `_RESULT_CACHE` 保存结果约 30 分钟，下载接口按 `result_id` 取回缓存的服务端结果，避免前端伪造任意下载 URL。重启服务会使旧结果 ID 失效。
@@ -156,8 +157,11 @@ python -m venv .venv
   - Kaggle 包在临时目录下载，只用安全 tar 成员解压权重，跳过绝对/上跳路径、非普通文件；多个权重时放入单独目录并返回主权重路径。
   - Platform 签名 URL 每次下载时重新获取，避免过期。
   - 来源缺少 Key 或接口不支持权重下载时，返回明确原因；UI 上显示“不可直接下载”或“未配置 Key”。
-- 设置由 `update_config` 写 `model_search_config.json`；清空密钥通过 `clear_keys: true`（当前 UI 主要提供输入覆盖，接口支持全量清除）。
-- **限制**：Roboflow 与真实 AI 提供方的在线调用未在真实 Key 下完整验证；AI 流程使用本地 mock OpenAI 接口测试。不同平台接口 / 反爬策略可能变化，出错时 UI 显示来源 `error` 状态并保留其他来源结果。
+  - **进度下载**：`start_download_task(result_id, target_dir)` 创建后台 daemon 线程，立即返回 `task_id`；`get_download_task` 返回 `status`（`queued` / `downloading` / `extracting` / `done` / `error`）、`downloaded`、`total`、`percent`、`message`、`result`、`error`。`_stream_to_file` 按块回调字节数，有 `Content-Length` 时计算真实百分比；无总大小时 UI 显示不确定进度。Kaggle 下载后进入 `extracting`。任务保存在进程内 `_DOWNLOAD_TASKS`，TTL 3600 秒并自动清理过期项；重启服务会丢失未完成任务状态。前端每约 350ms 轮询状态并只替换对应卡片，不重绘搜索输入框；按钮显示“下载中 X%”/“正在解压…”，进度条同步 `width` 与 `aria-valuenow`。同步 `/download` 仍保留给 Agent Skill CLI。
+- **设置数据模型（v0.13.1）**：顶层仅保留默认 DeepSeek 的 `ai_base_url` / `ai_model` / `ai_api_key`，以及 `ai_active_id`、`ai_providers`（额外 OpenAI 兼容接口：id/name/base_url/model/api_key）、`platform_credentials`（type/api_key/username）。`_public_config` 只返回 `ai`、`ai_default`、`ai_providers`、`platform_credentials`、`providers` 等公开视图，任何 `api_key` 都不返回；不再返回顶层 `huggingface` / `roboflow` / `modelscope` / `github` / `kaggle` / `hf_endpoint`。旧 flat 配置在 `platform_credentials` 缺失时会迁移为平台凭据（不迁移 `hf_endpoint`，HF 端点固定）；显式空列表不再回填旧字段。
+- **设置 UI**：固定只显示默认 DeepSeek 的 API 地址、模型名和 Key；其他 AI 接口与平台凭据初始为空，通过“＋ 添加 AI 接口”/“＋ 添加平台 API”手动添加，可删除、切换当前 AI。默认 AI 与额外 AI 均可设为当前；Key 输入不回显，已保存的 Key 留空表示保持不变。`update_config` 按 id/type 合并旧 Key；提交的 `ai_providers` / `platform_credentials` 列表是完整列表，省略的项即删除；`clear_keys: true` 清空默认 Key、额外 AI 和平台凭据（接口能力，UI 不默认暴露全量清除按钮）。新增项校验 API 地址必须以 `http://` 或 `https://` 开头，额外 AI 必须有地址、模型名和 Key；Kaggle 必须有用户名和 Key。
+- **隐私**：前端只在本次设置窗口的 JS/内存中保留用户正在输入的 Key；生成 HTML 时不把 Key 写入 `value` 属性，重绘时通过 DOM `.value` 恢复。保存后密钥只存在于后端配置，浏览器只拿“是否配置”。
+- **限制**：Roboflow 与真实 AI 提供方的在线调用未在真实 Key 下完整验证；AI 流程使用本地 mock OpenAI 接口测试。无 AI 时只能给出规则化中文标题 / 摘要。不同平台接口 / 反爬策略可能变化，出错时 UI 显示来源 `error` 状态并保留其他来源结果。
 
 要新增来源：在 `PROVIDER_META` 加元数据，在 `_PROVIDER_FUNCTIONS` 加 provider 函数，使用 `_make_item` 生成统一卡片；需要下载时在 `_resolve_download` / `download_result` 分支解析。不要在结果中直接信任前端传入的 URL。
 
@@ -167,9 +171,13 @@ python -m venv .venv
 
 - `node --check studio_web/app.js`
 - `.\.venv\Scripts\python.exe -m py_compile studio\app.py studio\model_search.py`
-- 隔离数据目录启动 v0.13.0 测试服务；真实查询“鱼类”“YOLO”，检查来源状态、卡片中文摘要、相关度排序、下载路径与按钮。
-- 真实下载 Hugging Face、GitHub、ModelScope、Kaggle 的小权重；用“载入预标”打开自定义模型确认窗口。
-- 用本地 mock OpenAI 接口验证 AI Key 保存、不回显、关键词扩展、AI 中文标题 / 摘要 / 重排。
+- v0.13.1 隔离数据目录验证：复制正式 `studio_data` 到临时目录并在 8766 启动测试服务，没有修改正式项目数据；测试后临时目录与测试服务清理。
+- **设置页**：浏览器验证初始窗口固定字段只有默认 DeepSeek 的 `ai-default-base-url` / `ai-default-model` / `ai-default-key`，没有旧的 HF 端点 / Roboflow / ModelScope / GitHub / Kaggle 固定字段；手动添加额外 AI、Hugging Face、Roboflow、Kaggle（用户名 + Key），测试添加后删除临时 AI 条目和临时 ModelScope 平台条目；保存后重新打开验证已保存的地址 / 模型 / 用户名可见、所有 Key 为空且不回显、保存后接口 JSON 不含任何测试 Key；测试切换当前 AI 到额外接口再切回 DeepSeek；在 1440×720 视口验证设置窗口内部滚动、保存按钮在视口内。
+- **后端配置**：隔离目录运行 `update_config` / `get_public_config` CRUD：校验非法 URL、缺 Key、缺 Kaggle 用户名、默认 Key / 额外 AI / 平台凭据保存和空白 Key 保留、列表删除、`clear_keys`、旧顶层字段兼容迁移逻辑；架构识别与中文主题回退纯函数测试。
+- **搜索 AI 流程**：本地 mock OpenAI 接口返回翻译 / 扩展 JSON 和中文标题简介；隔离 UI 中默认 DeepSeek 指向 mock，搜索“鱼”返回 23 个候选，元信息显示 `英文检索：fish`、`相关词：tilapia、fresh fish、seafood…`；首卡中文名为“新鲜罗非鱼检测”、`architecture = YOLO26n`、架构徽标“基于 YOLO26n”、AI 中文简介和原模型副标题；全部卡片均校验有中文标题和中文简介，22/23 张识别出架构（未标注的来源如实为空）。无 AI 时另行检查了真实公开搜索仍能返回中文标题 / 摘要。
+- **下载进度**：浏览器真实点击首卡下载 Platform 权重（5,467,973 字节）：后端状态从 queued 到 downloading，捕获到真实中间进度 4% → 9% → 14% → 19% → … → 86% → 91% → 95% → 100%，按钮显示“下载中 4%”等，进度条 width / aria-valuenow 与百分比一致，字节进度显示“256 KB / 5.2 MB”等；完成后进度条消失、显示保存路径、按钮“已下载”、出现“载入预标”。这是本轮实际下载验证（此前大文件未跑完）。
+- **同步兼容**：通过 `model_search_cli.py --base-url http://127.0.0.1:8766 status` 验证新配置状态输出；通过 CLI 同步下载 GitHub 6,258,595 字节 `.pt` 到隔离目标目录成功。
+- **页面布局**：搜索“鱼”后检查 meta 与来源 chips / 卡片列表不重叠；修正 flex 子项收缩导致 meta 第二行被 chips 覆盖的问题。页面无 JS 异常。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
 还没有自动化测试套件。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。
@@ -178,13 +186,15 @@ python -m venv .venv
 
 1. **许可证未定**：仓库没有 `LICENSE`；Ultralytics 生态常涉及 AGPL-3.0，商业闭源使用及第三方模型许可需逐项确认后再公开。
 2. **Roboflow**：需要真实 Key 才能测试搜索和下载；Cloudflare 会阻止普通页面爬取，所以使用官方 API / SDK 端点。
-3. **AI 接口**：默认地址是 `https://api.deepseek.com/v1`、模型 `deepseek-chat`，但支持任何 OpenAI 兼容 `/chat/completions` 端点；真实提供方 / 不同模型对响应格式的兼容性需实际验证。
+3. **AI 接口**：默认只固定展示 DeepSeek（默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`），其他接口手动添加，均支持 OpenAI 兼容 `/chat/completions`；真实提供方 / 不同模型对响应格式的兼容性需实际验证。没有 AI 时中文标题 / 摘要为规则回退，不等同于翻译。
 4. **格式兼容**：预标只接受 Ultralytics 兼容的目标检测 `.pt`。MMYOLO、PaddleDetection、ONNX、NVIDIA TAO 的卡片主要用于基础模型发现；分割 / 姿态 / OBB 等任务也只作为候选，不能直接预标。
 5. **来源接口**：公开模型站点可能改版、限流或需要登录；参数错误、反爬或网络异常只影响该来源并显示为来源错误。Platform 的签名权重下载可能较慢。
-6. **仅 detector**：应用不提供分类、分割、姿态、OBB 或视频任务的训练 / 预标；官方权重列表以 `config.AVAILABLE_WEIGHTS` 为准。
-7. **Windows-first**：`打开工具.bat` / `start_studio.bat` 和系统文件夹选择依赖 Windows 桌面；其它平台可手工运行 `run_studio.py`，但文件夹选择窗口行为需再验证。
-8. **安全**：模型搜索结果缓存 ID 只在单进程内存内；若将来部署多 worker，需把缓存 / 下载解析改为共享存储。不要暴露服务到不可信网络；当前没有用户认证。
-9. **文档同步**：内置教程、`docs/OPERATION_GUIDE.md` 与 README 可能随迭代产生措辞差异；以界面内置教程为主要用户入口。
+6. **架构未标注**：部分社区模型和基础模型库没有说明基础 YOLO 版本，卡片会显示“YOLO 版本未标注”；只有元数据明确给出时才识别，不从无关文本猜测。
+7. **下载总大小未知**：少数服务器不返回 `Content-Length` 时只能显示已下载字节和不确定进度条，无法给出百分比；下载任务状态在进程内存中，重启服务后旧任务不可查询（已保存的文件仍在）。
+8. **仅 detector**：应用不提供分类、分割、姿态、OBB 或视频任务的训练 / 预标；官方权重列表以 `config.AVAILABLE_WEIGHTS` 为准。
+9. **Windows-first**：`打开工具.bat` / `start_studio.bat` 和系统文件夹选择依赖 Windows 桌面；其它平台可手工运行 `run_studio.py`，但文件夹选择窗口行为需再验证。
+10. **安全**：模型搜索结果缓存 ID 和下载任务 ID 只在单进程内存内；若将来部署多 worker，需改为共享存储。不要暴露服务到不可信网络；当前没有用户认证。
+11. **文档同步**：内置教程、`docs/OPERATION_GUIDE.md` 与 README 可能随迭代产生措辞差异；以界面内置教程为主要用户入口。
 
 ## 8. Git 与发布流程
 
@@ -211,5 +221,5 @@ git push -u github main
 2. 为 `model_search`、导出和任务队列补一套轻量自动化测试（至少请求 mock 测试与核心纯函数测试）。
 3. 加入 GitHub Actions 做 Python 编译 / JavaScript 语法检查。
 4. 在获得 API Key 后实际验证 Roboflow 和真实 AI 接口，并记录示例配置。
-5. 根据用户反馈补充模型搜索的来源筛选、分页和下载进度条。
+5. 在获得真实 DeepSeek / 其他 OpenAI 兼容 Key 后验证中文标题、简介和重排效果；为更多领域补充离线中文词典回退。
 6. 将用户可见的版本号和 `studio/__init__.py` 保持同步；升级前端静态资源时同时更新 `studio_web/index.html` 的 `?v=` 查询参数。

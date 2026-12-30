@@ -4128,7 +4128,7 @@ function modelSearchSourceChipsHtml() {
 function modelSearchMetaHtml() {
   const ms = state.modelSearch;
   if (!ms.settingsLoaded) return "正在读取搜索源设置…";
-  if (ms.loading) return `<span class="model-search-thinking"><span class="spin">◌</span> 正在并行搜索各平台，并把中文关键词扩展为可检索的关键词…</span>`;
+  if (ms.loading) return `<span class="model-search-thinking"><span class="spin">◌</span> 正在把目标翻译成英文、扩展相关检索词并并行搜索各平台，随后生成中文名称和简介…</span>`;
   if (ms.error) return `<span class="model-search-error">${esc(ms.error)}</span>`;
   if (!ms.searched) {
     const rows = modelSearchProviderRows();
@@ -4138,10 +4138,11 @@ function modelSearchMetaHtml() {
   if (!ms.meta) return "";
   const meta = ms.meta;
   const bits = [`找到 <b>${meta.returned}</b> 个相关模型`];
-  if (meta.ai?.used || meta.ai?.rerank_used) bits.push(`<span class="model-ai-badge">AI 增强</span>`);
+  if (meta.ai?.used || meta.ai?.rerank_used) bits.push(`<span class="model-ai-badge">AI 增强${meta.ai?.provider ? ` · ${esc(meta.ai.provider)}` : ""}</span>`);
   if (!meta.ai?.used && meta.ai?.error) bits.push(`<span class="model-ai-warn" title="${esc(meta.ai.error)}">AI 未生效</span>`);
-  const extraTerms = (meta.query_terms || []).slice(1, 5);
-  if (extraTerms.length) bits.push(`扩展词：${esc(extraTerms.join("、"))}`);
+  if (meta.query_en) bits.push(`英文检索：<b>${esc(meta.query_en)}</b>`);
+  const extraTerms = (meta.query_terms || []).filter((term) => String(term).toLowerCase() !== String(meta.query_en || "").toLowerCase()).slice(0, 5);
+  if (extraTerms.length) bits.push(`相关词：${esc(extraTerms.join("、"))}`);
   if (Number.isFinite(Number(meta.elapsed_ms))) bits.push(`用时 ${(Number(meta.elapsed_ms) / 1000).toFixed(1)} 秒`);
   return bits.join(" · ");
 }
@@ -4149,18 +4150,35 @@ function modelSearchMetaHtml() {
 function modelSearchResultsHtml() {
   const ms = state.modelSearch;
   if (ms.loading) {
-    return `<div class="model-search-placeholder"><span class="spin">◌</span><strong>正在搜索公开模型</strong><span>关键词扩展、平台检索和中文摘要可能需要几秒。</span></div>`;
+    return `<div class="model-search-placeholder"><span class="spin">◌</span><strong>正在搜索并翻译模型信息</strong><span>英译、相关词扩展、平台检索和中文简介生成可能需要几秒。</span></div>`;
   }
   if (ms.error) {
     return `<div class="model-search-placeholder error"><strong>搜索失败</strong><span>${esc(ms.error)}</span></div>`;
   }
   if (!ms.searched) {
-    return `<div class="model-search-placeholder"><div class="empty-symbol">⌕</div><strong>找一张更合适的模型</strong><span>输入你准备标注的目标，例如“鱼类”“安全帽”“车辆”；也可以直接输入模型名。搜索会同时查询所有已接入平台。</span></div>`;
+    return `<div class="model-search-placeholder"><div class="empty-symbol">⌕</div><strong>找一张更合适的模型</strong><span>输入你准备标注的目标，例如“鱼”“安全帽”“车辆”。系统会先把目标翻译成英文并扩展相关词，再搜索所有已接入平台，最终用中文展示名称和简介。</span></div>`;
   }
   if (!ms.results.length) {
-    return `<div class="model-search-placeholder"><strong>没有找到匹配的 YOLO 模型</strong><span>可以换一个更常用的英文/中文词，或在右上角“API / AI 设置”中配置 AI Key 做关键词扩展。当前各来源状态见上方。</span></div>`;
+    return `<div class="model-search-placeholder"><strong>没有找到匹配的 YOLO 模型</strong><span>可以换一个更常用的中文或英文词，或在设置中配置默认 DeepSeek Key 做英译和相关词扩展。当前各来源状态见上方。</span></div>`;
   }
   return ms.results.map(modelSearchCardHtml).join("");
+}
+
+function modelSearchProgressHtml(download) {
+  if (!download || !["queued", "downloading", "extracting"].includes(download.state)) return "";
+  const total = Number(download.total) || 0;
+  const downloaded = Number(download.downloaded) || 0;
+  const percent = Math.max(0, Math.min(100, Number(download.percent) || 0));
+  const determinate = total > 0;
+  const stageLabel = download.state === "queued" ? "准备下载" : download.state === "extracting" ? "正在解压" : "正在下载";
+  const percentLabel = determinate ? `${percent}%` : "大小未知";
+  const downloadedLabel = downloaded > 0 ? modelSearchFileSize(downloaded) : "0 KB";
+  const totalLabel = determinate ? ` / ${modelSearchFileSize(total)}` : "";
+  return `<div class="model-download-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${percentLabel}">
+    <div class="model-progress-head"><span>${stageLabel}…</span><b>${percentLabel}</b></div>
+    <div class="model-progress-track ${determinate ? "" : "indeterminate"}"><i style="width:${determinate ? percent : 100}%"></i></div>
+    <div class="model-progress-bytes">${downloadedLabel}${totalLabel}</div>
+  </div>`;
 }
 
 function modelSearchCardHtml(result) {
@@ -4180,6 +4198,12 @@ function modelSearchCardHtml(result) {
   const heat = modelSearchHeat(result.downloads || result.stars || result.likes || 0);
   if (heat) metaBits.push(result.stars && !result.downloads ? `GitHub ${esc(heat)} 星` : `热度 ${esc(heat)}`);
   if (result.updated_at) metaBits.push(esc(fmtTime(result.updated_at)));
+  const architecture = result.architecture || "";
+  const architectureHtml = architecture
+    ? `<div class="model-architecture"><span>架构版本</span><b>基于 ${esc(architecture)}</b></div>`
+    : `<div class="model-architecture unknown"><span>架构版本</span><span>YOLO 版本未标注</span></div>`;
+  const activeDownload = !!download && ["queued", "downloading", "extracting"].includes(download.state);
+  const progressHtml = modelSearchProgressHtml(download);
   let downloadLabel = "下载";
   let downloadDisabled = false;
   let downloadTitle = result.download_format ? `下载 ${result.download_format.toUpperCase()} 权重到指定文件夹` : "下载模型";
@@ -4187,10 +4211,12 @@ function modelSearchCardHtml(result) {
     downloadLabel = "不可直接下载";
     downloadDisabled = true;
     downloadTitle = result.download_blocked_reason || "该来源没有直接下载链接";
-  } else if (download?.state === "downloading") {
-    downloadLabel = "下载中…";
+  } else if (activeDownload) {
+    if (download.state === "extracting") downloadLabel = "正在解压…";
+    else if (Number(download.total) > 0 && Number(download.percent) >= 0) downloadLabel = `下载中 ${Number(download.percent) || 0}%`;
+    else downloadLabel = "下载中…";
     downloadDisabled = true;
-    downloadTitle = "正在下载模型权重";
+    downloadTitle = download.state === "extracting" ? "正在解压下载的模型包" : "正在下载模型权重";
   } else if (download?.state === "done") {
     downloadLabel = "已下载";
     downloadDisabled = true;
@@ -4205,7 +4231,7 @@ function modelSearchCardHtml(result) {
     : download?.state === "error"
       ? `<div class="model-download-error">${esc(download.message || "下载失败，请重试")}</div>`
       : "";
-  return `<article class="model-card" data-source="${esc(result.provider)}">
+  return `<article class="model-card" data-source="${esc(result.provider)}" data-result-id="${esc(result.id)}">
     <div class="model-card-head">
       <span class="model-source-pill">${esc(result.provider_label || result.provider)}</span>
       <span class="model-task-pill">${esc(result.task_label || result.task)}</span>
@@ -4214,15 +4240,17 @@ function modelSearchCardHtml(result) {
     </div>
     <h3 title="${esc(result.title || "")}">${esc(title)}</h3>
     ${originalTitle ? `<div class="model-orig-title" title="${esc(result.original_title || "")}">${esc(originalTitle)}</div>` : ""}
+    ${architectureHtml}
     <p class="model-summary">${esc(result.summary || "")}</p>
     ${classHtml}
     ${metaBits.length ? `<div class="model-meta-line">${metaBits.join(" · ")}</div>` : ""}
+    ${progressHtml}
     ${downloadNote}
     <div class="model-card-footer">
       <a class="model-source-link" href="${esc(result.url || "#")}" target="_blank" rel="noopener noreferrer" title="打开原始模型页面">来源页面 ↗</a>
       <div class="model-card-actions">
         ${canLoad ? `<button type="button" class="btn btn-sm model-use-btn" data-action="use-downloaded-model" data-result-id="${esc(result.id)}">载入预标</button>` : ""}
-        <button type="button" class="btn btn-sm model-download-btn" data-action="download-model" data-result-id="${esc(result.id)}" ${downloadDisabled ? "disabled" : ""} title="${esc(downloadTitle)}">${result.download_available && download?.state !== "downloading" && download?.state !== "done" && !download ? icon("download") : ""}${esc(downloadLabel)}</button>
+        <button type="button" class="btn btn-sm model-download-btn" data-action="download-model" data-result-id="${esc(result.id)}" ${downloadDisabled ? "disabled" : ""} title="${esc(downloadTitle)}">${result.download_available && !activeDownload && download?.state !== "done" && !download ? icon("download") : ""}${esc(downloadLabel)}</button>
       </div>
     </div>
   </article>`;
@@ -4242,9 +4270,9 @@ function modelSearchPanelHtml() {
       <div>
         <p class="eyebrow">OPEN MODEL FINDER</p>
         <h2>找开源 YOLO 模型</h2>
-        <p>输入目标类别、场景或模型名，同时搜索所有已接入平台；卡片按相关度排序。下载的模型可继续“载入预标”，结果仍只是草稿。</p>
+        <p>输入目标后先翻译成英文、扩展相关词并搜索所有已接入平台，再用中文名称和简介展示；卡片同时标出 YOLO 架构、相关度和真实下载进度。</p>
       </div>
-      <button type="button" class="btn btn-sm model-search-settings-btn" data-action="model-search-settings" title="配置 AI API Key、各平台 Token 和下载设置的爬虫策略">⚙ API / AI 设置 <span class="model-settings-state">${esc(settingsState)}</span></button>
+      <button type="button" class="btn btn-sm model-search-settings-btn" data-action="model-search-settings" title="配置默认 DeepSeek；按需手动添加其他 AI 接口和平台 API 凭据">⚙ API / AI 设置 <span class="model-settings-state">${esc(settingsState)}</span></button>
     </div>
     <div class="model-search-bar">
       <input class="input" id="modelSearchInput" type="search" autocomplete="off" aria-label="搜索公开 YOLO 模型" placeholder="搜索模型或目标类别，例如：鱼类" value="${esc(ms.query || "")}" ${ms.loading ? "disabled" : ""}>
@@ -4354,6 +4382,14 @@ async function openModelDownloadFolder() {
   await openFolderPath(path);
 }
 
+function modelSearchRefreshCard(resultId) {
+  const ms = state.modelSearch;
+  const result = ms.results.find((item) => item.id === resultId);
+  if (!result) return;
+  const card = Array.from(document.querySelectorAll("#modelSearchPanel .model-card")).find((node) => node.dataset.resultId === resultId);
+  if (card) card.outerHTML = modelSearchCardHtml(result);
+}
+
 async function downloadModelResult(resultId) {
   const ms = state.modelSearch;
   const result = ms.results.find((item) => item.id === resultId);
@@ -4362,28 +4398,92 @@ async function downloadModelResult(resultId) {
     return;
   }
   const existing = ms.downloads[resultId];
-  if (existing?.state === "downloading") return;
+  if (existing && ["queued", "downloading", "extracting"].includes(existing.state)) return;
   const targetDir = ($("modelDownloadPath")?.value || ms.downloadPath || "").trim();
   ms.downloadPath = targetDir;
   if (targetDir) localStorage.setItem("studio.modelDownloadPath", targetDir);
   else localStorage.removeItem("studio.modelDownloadPath");
-  ms.downloads[resultId] = { state: "downloading", path: "", primary: "", files: [], message: "" };
-  renderModelSearchPanel();
+  const entry = {
+    state: "queued",
+    percent: 0,
+    downloaded: 0,
+    total: 0,
+    taskId: "",
+    path: "",
+    primary: "",
+    files: [],
+    message: "",
+  };
+  ms.downloads[resultId] = entry;
+  modelSearchRefreshCard(resultId);
+  let started;
   try {
-    const res = await rawApi("/model-search/download", { method: "POST", body: { result_id: resultId, target_dir: targetDir || null } });
-    ms.downloads[resultId] = {
-      state: "done",
-      path: res.saved_path || res.path || "",
-      primary: res.primary_path || res.path || res.saved_path || "",
-      files: res.files || [],
-      message: res.message || "下载完成",
-    };
-    showToast(`模型已下载到 ${res.saved_path || res.path || ""}`, "success");
+    started = await rawApi("/model-search/download/start", { method: "POST", body: { result_id: resultId, target_dir: targetDir || null } });
   } catch (error) {
-    ms.downloads[resultId] = { state: "error", path: "", primary: "", files: [], message: "下载失败：" + error.message };
+    entry.state = "error";
+    entry.message = "下载失败：" + error.message;
+    modelSearchRefreshCard(resultId);
     showToast("模型下载失败：" + error.message, "error");
+    return;
   }
-  if (state.view === "predict") renderModelSearchPanel();
+  if (!started?.task_id) {
+    entry.state = "error";
+    entry.message = "后端没有返回下载任务编号，请重试";
+    modelSearchRefreshCard(resultId);
+    showToast(entry.message, "error");
+    return;
+  }
+  entry.taskId = started.task_id;
+  let pollFailures = 0;
+  while (ms.downloads?.[resultId] === entry) {
+    let task;
+    try {
+      task = await rawApi(`/model-search/download/status/${encodeURIComponent(entry.taskId)}`);
+      pollFailures = 0;
+    } catch (error) {
+      pollFailures += 1;
+      if (pollFailures >= 3) {
+        if (ms.downloads?.[resultId] === entry) {
+          entry.state = "error";
+          entry.message = "无法查询下载进度：" + error.message + "；后台任务可能仍在运行，请检查下载文件夹";
+          modelSearchRefreshCard(resultId);
+          showToast(entry.message, "error");
+        }
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      continue;
+    }
+    if (ms.downloads?.[resultId] !== entry) break;
+    if (task.status === "done") {
+      const res = task.result || {};
+      entry.state = "done";
+      entry.percent = 100;
+      entry.downloaded = Number(task.downloaded) || 0;
+      entry.total = Number(task.total) || entry.downloaded;
+      entry.path = res.saved_path || res.path || "";
+      entry.primary = res.primary_path || res.path || res.saved_path || "";
+      entry.files = res.files || [];
+      entry.message = res.message || "下载完成";
+      modelSearchRefreshCard(resultId);
+      showToast(`模型已下载到 ${entry.path}`, "success");
+      break;
+    }
+    if (task.status === "error") {
+      entry.state = "error";
+      entry.message = "下载失败：" + (task.error || task.message || "未知错误");
+      modelSearchRefreshCard(resultId);
+      showToast(entry.message, "error");
+      break;
+    }
+    entry.state = ["queued", "downloading", "extracting"].includes(task.status) ? task.status : "downloading";
+    entry.percent = Number(task.percent) || 0;
+    entry.downloaded = Number(task.downloaded) || 0;
+    entry.total = Number(task.total) || 0;
+    entry.message = task.message || "";
+    modelSearchRefreshCard(resultId);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
 }
 
 async function useDownloadedModel(resultId) {
@@ -4403,48 +4503,327 @@ async function useDownloadedModel(resultId) {
   }
 }
 
+const MODEL_SEARCH_PLATFORM_META = [
+  { type: "huggingface", label: "Hugging Face", credential: "Token", username: false },
+  { type: "roboflow", label: "Roboflow Universe", credential: "API Key", username: false },
+  { type: "modelscope", label: "ModelScope 魔搭", credential: "Token", username: false },
+  { type: "github", label: "GitHub", credential: "Token", username: false },
+  { type: "kaggle", label: "Kaggle Models", credential: "API Key", username: true },
+];
+
+function modelSearchPlatformMeta(type) {
+  return MODEL_SEARCH_PLATFORM_META.find((item) => item.type === type) || MODEL_SEARCH_PLATFORM_META[0];
+}
+
+function modelSearchNewAiId(existingIds = []) {
+  let id = "";
+  do {
+    id = "ai_" + Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+  } while (existingIds.includes(id));
+  return id;
+}
+
+function modelSearchSettingsField(label, controlHtml, hint = "", className = "") {
+  return `<label class="settings-field ${esc(className)}"><span>${esc(label)}</span>${controlHtml}${hint ? `<small>${esc(hint)}</small>` : ""}</label>`;
+}
+
+function modelSearchSettingsHtml(draft) {
+  const defaultAi = draft.aiDefault;
+  const extraAiHtml = draft.extraAi.map((item) => {
+    const configured = !!item.configured;
+    return `<section class="settings-entry" data-ai-card data-ai-id="${esc(item.id)}" data-ai-configured="${configured ? "true" : "false"}">
+      <div class="settings-entry-head">
+        <div><span class="settings-entry-kicker">额外 AI 接口 · OpenAI 兼容</span><b>${configured ? "已保存 API Key" : "待填写 API Key"}</b></div>
+        <span class="settings-status ${configured ? "ok" : ""}">${configured ? "已配置" : "未配置"}</span>
+        <button type="button" class="btn btn-sm btn-ghost settings-remove-btn" data-remove-ai="${esc(item.id)}">删除</button>
+      </div>
+      <div class="settings-form-grid">
+        ${modelSearchSettingsField("接口名称", `<input class="input" type="text" data-ai-field="name" value="${esc(item.name || "")}" placeholder="例如：公司网关 / OpenAI" autocomplete="off">`, "仅用于区分接口，可留空")}
+        ${modelSearchSettingsField("模型名", `<input class="input" type="text" data-ai-field="model" value="${esc(item.model || "")}" placeholder="例如：gpt-4o-mini / deepseek-chat" required autocomplete="off">`)}
+        ${modelSearchSettingsField("API 地址", `<input class="input" type="url" data-ai-field="base_url" value="${esc(item.base_url || "")}" placeholder="https://example.com/v1" required autocomplete="off">`, "OpenAI 兼容地址，通常以 /v1 结尾", "wide")}
+        ${modelSearchSettingsField("API Key", `<input class="input" type="password" data-ai-field="api_key" placeholder="${configured ? "已保存，留空保持不变" : "请输入 API Key"}" ${configured ? "" : "required"} autocomplete="new-password">`, configured ? "已保存的密钥不会回显；留空保持不变" : "", "wide")}
+      </div>
+      <label class="settings-radio"><input type="radio" name="modelSearchAiActive" value="${esc(item.id)}" ${draft.activeId === item.id ? "checked" : ""}><span>设为当前使用的 AI</span></label>
+    </section>`;
+  }).join("");
+  const usedPlatformTypes = new Set(draft.platforms.map((item) => item.type));
+  const platformHtml = draft.platforms.map((item) => {
+    const meta = modelSearchPlatformMeta(item.type);
+    const configured = !!item.configured;
+    const isNew = !!item.isNew;
+    const options = MODEL_SEARCH_PLATFORM_META
+      .filter((option) => option.type === item.type || !usedPlatformTypes.has(option.type))
+      .map((option) => `<option value="${esc(option.type)}" ${option.type === item.type ? "selected" : ""}>${esc(option.label)}</option>`)
+      .join("");
+    const typeField = isNew
+      ? modelSearchSettingsField("平台", `<select class="input" data-platform-type-select>${options}</select>`, "", "wide")
+      : "";
+    const usernameField = meta.username
+      ? modelSearchSettingsField("Kaggle 用户名", `<input class="input" type="text" data-platform-field="username" value="${esc(item.username || "")}" placeholder="Kaggle username" required autocomplete="off">`)
+      : "";
+    return `<section class="settings-entry" data-platform-card data-platform-key="${esc(item._key)}" data-platform-type="${esc(item.type)}" data-platform-configured="${configured ? "true" : "false"}" data-platform-new="${isNew ? "true" : "false"}">
+      <div class="settings-entry-head">
+        <div><span class="settings-entry-kicker">平台 API 凭据</span><b>${esc(meta.label)}</b></div>
+        <span class="settings-status ${configured ? "ok" : ""}">${configured ? "已配置" : "待填写"}</span>
+        <button type="button" class="btn btn-sm btn-ghost settings-remove-btn" data-remove-platform="${esc(item._key)}">删除</button>
+      </div>
+      <div class="settings-form-grid">
+        ${typeField}
+        ${usernameField}
+        ${modelSearchSettingsField(`${meta.credential}${meta.username ? "（API Key）" : ""}`, `<input class="input" type="password" data-platform-field="api_key" placeholder="${configured ? "已保存，留空保持不变" : `请输入 ${meta.credential}`}" ${configured ? "" : "required"} autocomplete="new-password">`, configured ? "已保存的密钥不会回显；留空保持不变" : "", "wide")}
+      </div>
+    </section>`;
+  }).join("");
+  const allPlatformTypesUsed = usedPlatformTypes.size >= MODEL_SEARCH_PLATFORM_META.length;
+  return `<div class="modal-backdrop" data-settings-backdrop>
+    <form class="modal-card model-search-settings-card" id="modelSearchSettingsForm" novalidate>
+      <button type="button" class="modal-close" data-settings-close aria-label="关闭">×</button>
+      <p class="eyebrow">MODEL SEARCH CONFIG</p>
+      <h3>模型搜索与 AI 设置</h3>
+      <p class="modal-desc">只固定保留默认 <b>DeepSeek</b> 的 API 地址、模型名和 Key。其他 OpenAI 兼容 AI 接口，以及 Hugging Face、Roboflow、ModelScope、GitHub、Kaggle 等平台 API 凭据，全部通过“添加”按钮按需手动添加；不添加也能使用内置词典和公开来源。</p>
+      <div class="model-search-settings-scroll">
+        <section class="settings-section">
+          <div class="settings-section-head">
+            <div><span class="settings-entry-kicker">默认 AI 接口</span><h4>DeepSeek</h4></div>
+            <span class="settings-status ${defaultAi.configured ? "ok" : ""}">${defaultAi.configured ? "已配置 Key" : "未配置 Key"}</span>
+          </div>
+          <p class="settings-section-desc">AI Key 用于把搜索目标翻译成英文、扩展相关英文检索词、生成中文模型名称与简介，并重排相关度。未配置时仍会展示规则生成的中文名称和简介。</p>
+          <div class="settings-form-grid">
+            ${modelSearchSettingsField("API 地址", `<input class="input" type="url" data-setting="ai-default-base-url" value="${esc(defaultAi.base_url || "")}" placeholder="https://api.deepseek.com/v1" required autocomplete="off">`, "DeepSeek 默认 https://api.deepseek.com/v1；也可填写其他 OpenAI 兼容地址", "wide")}
+            ${modelSearchSettingsField("模型名", `<input class="input" type="text" data-setting="ai-default-model" value="${esc(defaultAi.model || "")}" placeholder="deepseek-chat" required autocomplete="off">`)}
+            ${modelSearchSettingsField("API Key", `<input class="input" type="password" data-setting="ai-default-key" placeholder="${defaultAi.configured ? "已保存，留空保持不变" : "请输入 DeepSeek API Key"}" autocomplete="new-password">`, defaultAi.configured ? "已保存的密钥不会回显；留空保持不变" : "请自行填写你的 API Key")}
+          </div>
+          <label class="settings-radio"><input type="radio" name="modelSearchAiActive" value="deepseek" ${draft.activeId === "deepseek" ? "checked" : ""}><span>设为当前使用的 AI</span></label>
+        </section>
+
+        <section class="settings-section">
+          <div class="settings-section-head">
+            <div><span class="settings-entry-kicker">按需添加</span><h4>其他 AI 接口</h4></div>
+            <button type="button" class="btn btn-sm settings-add-btn" data-settings-action="add-ai">＋ 添加 AI 接口</button>
+          </div>
+          ${extraAiHtml || `<p class="settings-empty">尚未添加额外 AI 接口。点击右上角“＋ 添加 AI 接口”可接入 OpenAI 兼容服务，并可在多个接口之间切换当前使用项。</p>`}
+        </section>
+
+        <section class="settings-section">
+          <div class="settings-section-head">
+            <div><span class="settings-entry-kicker">按需添加</span><h4>平台 API 凭据</h4></div>
+            <button type="button" class="btn btn-sm settings-add-btn" data-settings-action="add-platform" ${allPlatformTypesUsed ? "disabled" : ""}>${allPlatformTypesUsed ? "所有平台均已添加" : "＋ 添加平台 API"}</button>
+          </div>
+          <p class="settings-section-desc">Hugging Face、Roboflow、ModelScope、GitHub、Kaggle 的凭据不会预填或固定展示，只有你手动添加后才会出现在这里。Roboflow Universe 必须配置 API Key 才能搜索；其他平台 Token 可提高限额或用于受限模型下载。</p>
+          ${platformHtml || `<p class="settings-empty">尚未添加平台 API。公开来源仍可匿名搜索；需要 Roboflow 或受限模型下载时再手动添加。</p>`}
+        </section>
+      </div>
+      <p class="settings-privacy-note">所有密钥只保存在运行后端的本机 <code>studio_data/model_search_config.json</code>，不会回显到浏览器，也不会写入日志。已保存的 API Key 留空表示保持不变；删除接口或平台后点击保存才会真正移除。</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-settings-close>取消</button>
+        <button type="submit" class="btn btn-primary" data-settings-save>保存设置</button>
+      </div>
+    </form>
+  </div>`;
+}
+
+function syncModelSearchSettingsDraft(form, draft) {
+  const value = (selector) => String(form.querySelector(selector)?.value ?? "").trim();
+  draft.aiDefault.base_url = value('[data-setting="ai-default-base-url"]');
+  draft.aiDefault.model = value('[data-setting="ai-default-model"]');
+  draft.aiDefault.api_key = value('[data-setting="ai-default-key"]');
+  const active = form.querySelector('input[name="modelSearchAiActive"]:checked');
+  draft.activeId = active?.value || "deepseek";
+  draft.extraAi = Array.from(form.querySelectorAll("[data-ai-card]")).map((card) => ({
+    id: card.dataset.aiId,
+    name: String(card.querySelector('[data-ai-field="name"]')?.value ?? "").trim(),
+    base_url: String(card.querySelector('[data-ai-field="base_url"]')?.value ?? "").trim(),
+    model: String(card.querySelector('[data-ai-field="model"]')?.value ?? "").trim(),
+    api_key: String(card.querySelector('[data-ai-field="api_key"]')?.value ?? "").trim(),
+    configured: card.dataset.aiConfigured === "true",
+  }));
+  draft.platforms = Array.from(form.querySelectorAll("[data-platform-card]")).map((card) => ({
+    _key: card.dataset.platformKey,
+    type: card.querySelector("[data-platform-type-select]")?.value || card.dataset.platformType,
+    username: String(card.querySelector('[data-platform-field="username"]')?.value ?? "").trim(),
+    api_key: String(card.querySelector('[data-platform-field="api_key"]')?.value ?? "").trim(),
+    configured: card.dataset.platformConfigured === "true",
+    isNew: card.dataset.platformNew === "true",
+  }));
+}
+
 async function openModelSearchSettings() {
-  await loadModelSearchConfig();
+  await loadModelSearchConfig(true);
   const ms = state.modelSearch;
   const cfg = ms.settings || {};
-  const values = await openModal({
-    title: "模型搜索与 AI 设置",
-    className: "model-search-settings-card",
-    description: `AI API Key（OpenAI 兼容接口）用于把中文目标扩展成多语言检索词，并对候选卡片做中文标题、摘要和相关度重排；留空只会使用内置词典与规则排序。
+  let nextPlatformKey = 1;
+  const draft = {
+    aiDefault: {
+      base_url: cfg.ai_default?.base_url || cfg.ai?.base_url || "https://api.deepseek.com/v1",
+      model: cfg.ai_default?.model || cfg.ai?.model || "deepseek-chat",
+      configured: !!cfg.ai_default?.configured,
+      api_key: "",
+    },
+    activeId: cfg.ai?.active_id || cfg.ai_default?.id || "deepseek",
+    extraAi: (cfg.ai_providers || []).map((item) => ({ ...item, api_key: "" })),
+    platforms: (cfg.platform_credentials || []).map((item) => ({
+      ...item,
+      _key: item.id || item.type,
+      api_key: "",
+      isNew: false,
+    })),
+  };
+  const root = $("modalRoot");
+  return new Promise((resolve) => {
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      root.innerHTML = "";
+      document.removeEventListener("keydown", onKey);
+      resolve(true);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", onKey);
 
-当前状态：AI Key ${cfg.ai?.configured ? "已配置" : "未配置"} · HF Token ${cfg.huggingface?.token_configured ? "已配置" : "未配置"} · Roboflow Key ${cfg.roboflow?.key_configured ? "已配置" : "未配置"} · ModelScope Token ${cfg.modelscope?.token_configured ? "已配置" : "未配置"} · GitHub Token ${cfg.github?.token_configured ? "已配置" : "未配置"} · Kaggle 凭据 ${cfg.kaggle?.credentials_configured ? "已配置" : "未配置"}。
+    function renderSettings({ keepScroll = true } = {}) {
+      const previous = root.querySelector(".model-search-settings-scroll");
+      const scrollTop = keepScroll && previous ? previous.scrollTop : 0;
+      root.innerHTML = modelSearchSettingsHtml(draft);
+      const form = $("modelSearchSettingsForm");
+      const scroller = root.querySelector(".model-search-settings-scroll");
+      if (scroller) scroller.scrollTop = scrollTop;
+      // Unsaved keys stay in JS memory only while this dialog is open; never
+      // serialize them into value attributes of the generated HTML.
+      const defaultKeyInput = form.querySelector('[data-setting="ai-default-key"]');
+      if (defaultKeyInput) defaultKeyInput.value = draft.aiDefault.api_key || "";
+      form.querySelectorAll("[data-ai-card]").forEach((card) => {
+        const item = draft.extraAi.find((candidate) => candidate.id === card.dataset.aiId);
+        const input = card.querySelector('[data-ai-field="api_key"]');
+        if (input) input.value = item?.api_key || "";
+      });
+      form.querySelectorAll("[data-platform-card]").forEach((card) => {
+        const item = draft.platforms.find((candidate) => candidate._key === card.dataset.platformKey);
+        const input = card.querySelector('[data-platform-field="api_key"]');
+        if (input) input.value = item?.api_key || "";
+      });
+      root.querySelector("[data-settings-backdrop]")?.addEventListener("mousedown", (event) => {
+        if (event.target === event.currentTarget) close();
+      });
+      root.querySelectorAll("[data-settings-close]").forEach((button) => button.addEventListener("click", close));
+      form.addEventListener("change", (event) => {
+        const platformSelect = event.target.closest("[data-platform-type-select]");
+        if (platformSelect) {
+          const previousType = platformSelect.closest("[data-platform-card]")?.dataset.platformType;
+          syncModelSearchSettingsDraft(form, draft);
+          const key = platformSelect.closest("[data-platform-card]")?.dataset.platformKey;
+          const item = draft.platforms.find((candidate) => candidate._key === key);
+          if (item && previousType !== platformSelect.value) {
+            item.type = platformSelect.value;
+            item.username = "";
+            item.api_key = "";
+            item.configured = false;
+          }
+          renderSettings();
+          return;
+        }
+        const radio = event.target.closest('input[name="modelSearchAiActive"]');
+        if (radio) draft.activeId = radio.value;
+      });
+      form.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-settings-action], button[data-remove-ai], button[data-remove-platform]");
+        if (!button) return;
+        if (button.dataset.settingsAction === "add-ai") {
+          syncModelSearchSettingsDraft(form, draft);
+          const id = modelSearchNewAiId(draft.extraAi.map((item) => item.id));
+          draft.extraAi.push({ id, name: "", base_url: "", model: "", api_key: "", configured: false });
+          renderSettings();
+          const cards = root.querySelectorAll("[data-ai-card]");
+          cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (button.dataset.removeAi != null) {
+          syncModelSearchSettingsDraft(form, draft);
+          const id = button.dataset.removeAi;
+          draft.extraAi = draft.extraAi.filter((item) => item.id !== id);
+          if (draft.activeId === id) draft.activeId = "deepseek";
+          renderSettings();
+          return;
+        }
+        if (button.dataset.settingsAction === "add-platform") {
+          syncModelSearchSettingsDraft(form, draft);
+          const used = new Set(draft.platforms.map((item) => item.type));
+          const meta = MODEL_SEARCH_PLATFORM_META.find((item) => !used.has(item.type));
+          if (!meta) {
+            showToast("所有平台的 API 凭据都已添加", "error");
+            return;
+          }
+          draft.platforms.push({
+            _key: `new_platform_${nextPlatformKey++}`,
+            type: meta.type,
+            username: "",
+            api_key: "",
+            configured: false,
+            isNew: true,
+          });
+          renderSettings();
+          const cards = root.querySelectorAll("[data-platform-card]");
+          cards[cards.length - 1]?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (button.dataset.removePlatform != null) {
+          syncModelSearchSettingsDraft(form, draft);
+          const key = button.dataset.removePlatform;
+          draft.platforms = draft.platforms.filter((item) => item._key !== key);
+          renderSettings();
+        }
+      });
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        syncModelSearchSettingsDraft(form, draft);
+        if (!form.reportValidity()) return;
+        const saveButton = form.querySelector("[data-settings-save]");
+        const payload = {
+          ai_base_url: draft.aiDefault.base_url.trim(),
+          ai_model: draft.aiDefault.model.trim(),
+          ai_api_key: draft.aiDefault.api_key.trim(),
+          ai_active_id: draft.activeId,
+          ai_providers: draft.extraAi.map((item) => ({
+            id: item.id,
+            name: item.name.trim(),
+            base_url: item.base_url.trim(),
+            model: item.model.trim(),
+            api_key: item.api_key.trim(),
+          })),
+          platform_credentials: draft.platforms.map((item) => ({
+            type: item.type,
+            username: item.type === "kaggle" ? item.username.trim() : "",
+            api_key: item.api_key.trim(),
+          })),
+        };
+        if (saveButton) {
+          saveButton.disabled = true;
+          saveButton.textContent = "保存中…";
+        }
+        try {
+          const saved = await rawApi("/model-search/config", { method: "PUT", body: payload });
+          ms.settings = saved;
+          ms.settingsLoaded = true;
+          if (saved.default_download_path) ms.defaultDownloadPath = saved.default_download_path;
+          close();
+          showToast("搜索与 AI 设置已保存", "success");
+          if (state.view === "predict") renderModelSearchPanel();
+        } catch (error) {
+          if (saveButton) {
+            saveButton.disabled = false;
+            saveButton.textContent = "保存设置";
+          }
+          showToast(error.message, "error");
+        }
+      });
+      const first = form.querySelector("input:not([type=radio])");
+      if (first && !previous) setTimeout(() => first.focus(), 30);
+    }
 
-所有 Key 只保存在运行后端的本机 studio_data/model_search_config.json，不会返回浏览器，也不会出现在日志里。已保存的 Key 不会回显，留空表示保持不变。`,
-    fields: [
-      { name: "ai_base_url", label: "AI API 地址（OpenAI 兼容）", value: cfg.ai?.base_url || "", hint: "DeepSeek：https://api.deepseek.com/v1；OpenAI 兼容服务填写其 /v1 地址。" },
-      { name: "ai_model", label: "AI 模型名", value: cfg.ai?.model || "", placeholder: "deepseek-chat" },
-      { name: "ai_api_key", label: "AI API Key（留空保持不变）", value: "", type: "password", placeholder: "sk-…" },
-      { name: "hf_endpoint", label: "Hugging Face 端点", value: cfg.huggingface?.endpoint || "", hint: "默认 https://hf-mirror.com（国内镜像）；也可填 https://huggingface.co。" },
-      { name: "hf_token", label: "Hugging Face Token（可选）", value: "", type: "password", placeholder: "hf_…" },
-      { name: "roboflow_api_key", label: "Roboflow API Key（可选，解锁 Roboflow Universe）", value: "", type: "password", placeholder: "Roboflow API Key" },
-      { name: "modelscope_token", label: "ModelScope Token（可选）", value: "", type: "password", placeholder: "可用于受限模型的下载" },
-      { name: "github_token", label: "GitHub Token（可选，提升 API 限额）", value: "", type: "password", placeholder: "ghp_…" },
-      { name: "kaggle_username", label: "Kaggle 用户名（可选）", value: cfg.kaggle?.username || "", placeholder: "username" },
-      { name: "kaggle_key", label: "Kaggle API Key（可选）", value: "", type: "password", placeholder: "Kaggle API Key" },
-    ],
-    submitLabel: "保存设置",
+    renderSettings({ keepScroll: false });
   });
-  if (!values) return;
-  const payload = {};
-  for (const field of ["ai_base_url", "ai_model", "ai_api_key", "hf_endpoint", "hf_token", "roboflow_api_key", "modelscope_token", "github_token", "kaggle_username", "kaggle_key"]) {
-    const value = String(values[field] ?? "").trim();
-    if (value) payload[field] = value;
-  }
-  try {
-    const saved = await rawApi("/model-search/config", { method: "PUT", body: payload });
-    ms.settings = saved;
-    ms.settingsLoaded = true;
-    if (saved.default_download_path) ms.defaultDownloadPath = saved.default_download_path;
-    showToast("搜索与 AI 设置已保存", "success");
-    if (state.view === "predict") renderModelSearchPanel();
-  } catch (error) {
-    showToast(error.message, "error");
-  }
 }
 
 function predictViewHtml() {
@@ -5426,7 +5805,7 @@ function tutorialHtml() {
         <p class="guide-side-note">本教程会随界面一起更新，不需要联网。</p>
       </aside>
       <section class="guide-main">
-        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.0</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
+        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.1</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
         <div class="guide-content" id="guideContent">${sections.join("")}</div>
       </section>
     </div>

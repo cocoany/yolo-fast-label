@@ -123,20 +123,25 @@ COMPATIBILITY_LABELS = {
     "link": "仅来源链接",
 }
 
-CONFIG_DEFAULTS: Dict[str, str] = {
+DEFAULT_AI_ID = "deepseek"
+DEFAULT_AI_NAME = "DeepSeek（默认）"
+CONFIG_DEFAULTS: Dict[str, Any] = {
     "ai_api_key": "",
     "ai_base_url": "https://api.deepseek.com/v1",
     "ai_model": "deepseek-chat",
-    "hf_token": "",
-    "hf_endpoint": "https://hf-mirror.com",
-    "roboflow_api_key": "",
-    "modelscope_token": "",
-    "github_token": "",
-    "kaggle_username": "",
-    "kaggle_key": "",
+    "ai_active_id": DEFAULT_AI_ID,
+    "ai_providers": [],
+    "platform_credentials": [],
 }
-SECRET_FIELDS = ("ai_api_key", "hf_token", "roboflow_api_key", "modelscope_token", "github_token", "kaggle_key")
 CONFIG_FIELDS = tuple(CONFIG_DEFAULTS.keys())
+
+PLATFORM_CREDENTIAL_META: Dict[str, Dict[str, Any]] = {
+    "huggingface": {"id": "platform-huggingface", "label": "Hugging Face", "credential": "Token", "username": False},
+    "roboflow": {"id": "platform-roboflow", "label": "Roboflow Universe", "credential": "API Key", "username": False},
+    "modelscope": {"id": "platform-modelscope", "label": "ModelScope 魔搭", "credential": "Token", "username": False},
+    "github": {"id": "platform-github", "label": "GitHub", "credential": "Token", "username": False},
+    "kaggle": {"id": "platform-kaggle", "label": "Kaggle Models", "credential": "API Key", "username": True},
+}
 
 _CONFIG_LOCK = threading.RLock()
 _CACHE_LOCK = threading.RLock()
@@ -225,7 +230,133 @@ def _now() -> float:
     return time.time()
 
 
-def _load_config() -> Dict[str, str]:
+def _as_clean_str(value: Any, limit: int = 2048) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()[:limit]
+
+
+def _is_http_url(value: str) -> bool:
+    return bool(value) and bool(re.match(r"^https?://", value, re.I))
+
+
+def _all_ai_providers(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    providers: List[Dict[str, Any]] = [
+        {
+            "id": DEFAULT_AI_ID,
+            "name": DEFAULT_AI_NAME,
+            "base_url": _as_clean_str(cfg.get("ai_base_url"), 500).rstrip("/") or CONFIG_DEFAULTS["ai_base_url"],
+            "model": _as_clean_str(cfg.get("ai_model"), 120) or CONFIG_DEFAULTS["ai_model"],
+            "api_key": _as_clean_str(cfg.get("ai_api_key"), 2048),
+            "builtin": True,
+        }
+    ]
+    for raw in cfg.get("ai_providers") or []:
+        if not isinstance(raw, dict):
+            continue
+        provider_id = _as_clean_str(raw.get("id"), 80)
+        if not provider_id or provider_id == DEFAULT_AI_ID or any(item["id"] == provider_id for item in providers):
+            continue
+        providers.append(
+            {
+                "id": provider_id,
+                "name": _as_clean_str(raw.get("name"), 60) or "自定义 AI 接口",
+                "base_url": _as_clean_str(raw.get("base_url"), 500).rstrip("/"),
+                "model": _as_clean_str(raw.get("model"), 120),
+                "api_key": _as_clean_str(raw.get("api_key"), 2048),
+                "builtin": False,
+            }
+        )
+    return providers
+
+
+def _active_ai_provider(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    providers = _all_ai_providers(cfg)
+    active_id = _as_clean_str(cfg.get("ai_active_id"), 80) or DEFAULT_AI_ID
+    for item in providers:
+        if item["id"] == active_id:
+            return item
+    return providers[0]
+
+
+def _platform_credential(cfg: Dict[str, Any], credential_type: str) -> Dict[str, Any]:
+    for item in cfg.get("platform_credentials") or []:
+        if isinstance(item, dict) and item.get("type") == credential_type:
+            return item
+    return {}
+
+
+def _normalize_ai_providers(values: Any) -> List[Dict[str, Any]]:
+    result: List[Dict[str, Any]] = []
+    used = {DEFAULT_AI_ID}
+    for raw in values if isinstance(values, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        provider_id = _as_clean_str(raw.get("id"), 80)
+        if not provider_id or provider_id in used:
+            provider_id = "ai_" + uuid.uuid4().hex[:8]
+        base_url = _as_clean_str(raw.get("base_url"), 500).rstrip("/")
+        model = _as_clean_str(raw.get("model"), 120)
+        if not base_url or not model:
+            continue
+        result.append(
+            {
+                "id": provider_id,
+                "name": _as_clean_str(raw.get("name"), 60) or "自定义 AI 接口",
+                "base_url": base_url,
+                "model": model,
+                "api_key": _as_clean_str(raw.get("api_key"), 2048),
+            }
+        )
+        used.add(provider_id)
+    return result
+
+
+def _normalize_platform_credentials(values: Any) -> List[Dict[str, Any]]:
+    result: List[Dict[str, Any]] = []
+    used = set()
+    for raw in values if isinstance(values, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        credential_type = _as_clean_str(raw.get("type"), 40).lower()
+        meta = PLATFORM_CREDENTIAL_META.get(credential_type)
+        if not meta or credential_type in used:
+            continue
+        api_key = _as_clean_str(raw.get("api_key"), 2048)
+        username = _as_clean_str(raw.get("username"), 120)
+        if not api_key and not username:
+            continue
+        result.append(
+            {
+                "id": str(meta["id"]),
+                "type": credential_type,
+                "label": str(meta["label"]),
+                "api_key": api_key,
+                "username": username,
+            }
+        )
+        used.add(credential_type)
+    return result
+
+
+def _legacy_platform_credentials(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    values: List[Dict[str, Any]] = []
+    legacy_map = (
+        ("huggingface", "hf_token", ""),
+        ("roboflow", "roboflow_api_key", ""),
+        ("modelscope", "modelscope_token", ""),
+        ("github", "github_token", ""),
+        ("kaggle", "kaggle_key", "kaggle_username"),
+    )
+    for credential_type, secret_field, username_field in legacy_map:
+        secret = _as_clean_str(data.get(secret_field), 2048)
+        username = _as_clean_str(data.get(username_field), 120) if username_field else ""
+        if secret or username:
+            values.append({"type": credential_type, "api_key": secret, "username": username})
+    return _normalize_platform_credentials(values)
+
+
+def _load_config() -> Dict[str, Any]:
     with _CONFIG_LOCK:
         data: Dict[str, Any] = {}
         try:
@@ -233,16 +364,35 @@ def _load_config() -> Dict[str, str]:
                 data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
-        merged = dict(CONFIG_DEFAULTS)
+        merged: Dict[str, Any] = {
+            "ai_api_key": "",
+            "ai_base_url": CONFIG_DEFAULTS["ai_base_url"],
+            "ai_model": CONFIG_DEFAULTS["ai_model"],
+            "ai_active_id": DEFAULT_AI_ID,
+            "ai_providers": [],
+            "platform_credentials": [],
+        }
         if isinstance(data, dict):
-            for key in CONFIG_FIELDS:
-                value = data.get(key)
-                if isinstance(value, str):
-                    merged[key] = value.strip()
+            for key in ("ai_api_key", "ai_base_url", "ai_model", "ai_active_id"):
+                value = _as_clean_str(data.get(key))
+                if value:
+                    merged[key] = value
+            merged["ai_base_url"] = merged["ai_base_url"].rstrip("/")
+            merged["ai_providers"] = _normalize_ai_providers(data.get("ai_providers"))
+            raw_platform = data.get("platform_credentials")
+            if isinstance(raw_platform, list) and raw_platform:
+                merged["platform_credentials"] = _normalize_platform_credentials(raw_platform)
+            elif raw_platform == []:
+                merged["platform_credentials"] = []
+            else:
+                merged["platform_credentials"] = _legacy_platform_credentials(data)
+        valid_ids = {DEFAULT_AI_ID} | {item["id"] for item in merged["ai_providers"]}
+        if merged["ai_active_id"] not in valid_ids:
+            merged["ai_active_id"] = DEFAULT_AI_ID
         return merged
 
 
-def _save_config(cfg: Dict[str, str]) -> None:
+def _save_config(cfg: Dict[str, Any]) -> None:
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_FILE.with_suffix(CONFIG_FILE.suffix + ".tmp")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -253,33 +403,69 @@ def _save_config(cfg: Dict[str, str]) -> None:
         pass
 
 
-def _public_config(cfg: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+def _public_config(cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     cfg = cfg or _load_config()
+    active = _active_ai_provider(cfg)
+    ai_default = _all_ai_providers(cfg)[0]
     providers: List[Dict[str, Any]] = []
     for meta in PROVIDER_META:
         item = dict(meta)
         if item["id"] == "roboflow":
-            item["enabled"] = bool(cfg.get("roboflow_api_key"))
+            item["enabled"] = bool(_platform_credential(cfg, "roboflow").get("api_key"))
         else:
             item["enabled"] = True
         providers.append(item)
+    default_public = {
+        "id": ai_default["id"],
+        "name": ai_default["name"],
+        "base_url": ai_default["base_url"],
+        "model": ai_default["model"],
+        "configured": bool(ai_default.get("api_key")),
+        "active": active["id"] == ai_default["id"],
+        "builtin": True,
+    }
+    extra_public = []
+    for provider in _all_ai_providers(cfg)[1:]:
+        extra_public.append(
+            {
+                "id": provider["id"],
+                "name": provider["name"],
+                "base_url": provider["base_url"],
+                "model": provider["model"],
+                "configured": bool(provider.get("api_key")),
+                "active": active["id"] == provider["id"],
+                "builtin": False,
+            }
+        )
+    platform_public: List[Dict[str, Any]] = []
+    for credential in cfg.get("platform_credentials") or []:
+        meta = PLATFORM_CREDENTIAL_META.get(str(credential.get("type") or ""))
+        if not meta:
+            continue
+        has_username = bool(credential.get("username"))
+        configured = bool(credential.get("api_key")) and (not meta["username"] or has_username)
+        platform_public.append(
+            {
+                "id": meta["id"],
+                "type": credential.get("type"),
+                "label": meta["label"],
+                "credential_label": meta["credential"],
+                "requires_username": bool(meta["username"]),
+                "username": credential.get("username") or "",
+                "configured": configured,
+            }
+        )
     return {
         "ai": {
-            "configured": bool(cfg.get("ai_api_key")),
-            "base_url": cfg.get("ai_base_url") or CONFIG_DEFAULTS["ai_base_url"],
-            "model": cfg.get("ai_model") or CONFIG_DEFAULTS["ai_model"],
+            "configured": bool(active.get("api_key")),
+            "base_url": active.get("base_url") or CONFIG_DEFAULTS["ai_base_url"],
+            "model": active.get("model") or CONFIG_DEFAULTS["ai_model"],
+            "active_id": active["id"],
+            "name": active["name"],
         },
-        "huggingface": {
-            "token_configured": bool(cfg.get("hf_token")),
-            "endpoint": cfg.get("hf_endpoint") or CONFIG_DEFAULTS["hf_endpoint"],
-        },
-        "roboflow": {"key_configured": bool(cfg.get("roboflow_api_key"))},
-        "modelscope": {"token_configured": bool(cfg.get("modelscope_token"))},
-        "github": {"token_configured": bool(cfg.get("github_token"))},
-        "kaggle": {
-            "credentials_configured": bool(cfg.get("kaggle_username") and cfg.get("kaggle_key")),
-            "username": cfg.get("kaggle_username") or "",
-        },
+        "ai_default": default_public,
+        "ai_providers": extra_public,
+        "platform_credentials": platform_public,
         "crawler": {"enabled": True, "note": "公开页面使用 HTTP 爬虫解析；受 API Key 限制的来源会显示状态"},
         "providers": providers,
         "default_download_path": str(_default_download_dir()),
@@ -295,24 +481,98 @@ def update_config(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("设置格式不正确")
     cfg = _load_config()
     if payload.get("clear_keys") is True:
-        for field in SECRET_FIELDS:
-            cfg[field] = ""
-    for field in CONFIG_FIELDS:
+        cfg["ai_api_key"] = ""
+        cfg["ai_providers"] = []
+        cfg["platform_credentials"] = []
+    for field in ("ai_api_key", "ai_base_url", "ai_model"):
         if field not in payload or payload[field] is None:
             continue
-        value = str(payload[field]).strip()
+        value = _as_clean_str(payload[field], 2048 if field == "ai_api_key" else 500)
         if not value:
             continue
-        if len(value) > 2048:
-            raise ValueError("设置值过长")
+        if field == "ai_base_url":
+            if not _is_http_url(value):
+                raise ValueError("API 地址必须以 http:// 或 https:// 开头")
+            value = value.rstrip("/")
+        if field == "ai_model":
+            value = value[:120]
         cfg[field] = value
-    for field in ("ai_base_url", "hf_endpoint"):
-        value = cfg.get(field) or ""
-        if value and not re.match(r"^https?://", value, re.I):
-            raise ValueError("接口地址必须以 http:// 或 https:// 开头")
-        cfg[field] = value.rstrip("/") if field == "hf_endpoint" else value.rstrip("/")
-    for field in ("ai_model", "kaggle_username"):
-        cfg[field] = (cfg.get(field) or "").strip()
+    if "ai_providers" in payload:
+        raw_providers = payload.get("ai_providers")
+        if not isinstance(raw_providers, list):
+            raise ValueError("额外 AI 接口格式不正确")
+        existing_by_id = {item["id"]: item for item in cfg.get("ai_providers") or []}
+        new_providers: List[Dict[str, Any]] = []
+        used_ids = {DEFAULT_AI_ID}
+        for raw in raw_providers:
+            if not isinstance(raw, dict):
+                continue
+            provider_id = _as_clean_str(raw.get("id"), 80)
+            existing = existing_by_id.get(provider_id, {})
+            if not provider_id or provider_id in used_ids:
+                provider_id = "ai_" + uuid.uuid4().hex[:8]
+                while provider_id in used_ids:
+                    provider_id = "ai_" + uuid.uuid4().hex[:8]
+            base_url = _as_clean_str(raw.get("base_url"), 500).rstrip("/")
+            model = _as_clean_str(raw.get("model"), 120)
+            if not base_url or not model:
+                raise ValueError("每个额外 AI 接口都需要填写 API 地址和模型名")
+            if not _is_http_url(base_url):
+                raise ValueError("额外 AI 接口的 API 地址必须以 http:// 或 https:// 开头")
+            api_key = _as_clean_str(raw.get("api_key"), 2048) or _as_clean_str(existing.get("api_key"), 2048)
+            if not api_key:
+                raise ValueError("新增的额外 AI 接口需要填写 API Key")
+            new_providers.append(
+                {
+                    "id": provider_id,
+                    "name": _as_clean_str(raw.get("name"), 60) or "自定义 AI 接口",
+                    "base_url": base_url,
+                    "model": model,
+                    "api_key": api_key,
+                }
+            )
+            used_ids.add(provider_id)
+        cfg["ai_providers"] = new_providers
+    if "platform_credentials" in payload:
+        raw_credentials = payload.get("platform_credentials")
+        if not isinstance(raw_credentials, list):
+            raise ValueError("平台 API 配置格式不正确")
+        existing_by_type = {item["type"]: item for item in cfg.get("platform_credentials") or []}
+        new_credentials: List[Dict[str, Any]] = []
+        used_types = set()
+        for raw in raw_credentials:
+            if not isinstance(raw, dict):
+                continue
+            credential_type = _as_clean_str(raw.get("type"), 40).lower()
+            meta = PLATFORM_CREDENTIAL_META.get(credential_type)
+            if not meta or credential_type in used_types:
+                continue
+            existing = existing_by_type.get(credential_type, {})
+            api_key = _as_clean_str(raw.get("api_key"), 2048) or _as_clean_str(existing.get("api_key"), 2048)
+            username = _as_clean_str(raw.get("username"), 120) or _as_clean_str(existing.get("username"), 120)
+            if credential_type == "kaggle":
+                if not api_key or not username:
+                    raise ValueError("Kaggle 平台 API 需要同时填写用户名和 API Key")
+            elif not api_key:
+                raise ValueError("%s 需要填写 %s" % (meta["label"], meta["credential"]))
+            new_credentials.append(
+                {
+                    "id": str(meta["id"]),
+                    "type": credential_type,
+                    "label": str(meta["label"]),
+                    "api_key": api_key,
+                    "username": username,
+                }
+            )
+            used_types.add(credential_type)
+        cfg["platform_credentials"] = new_credentials
+    allowed_ai_ids = {DEFAULT_AI_ID} | {item["id"] for item in cfg.get("ai_providers") or []}
+    if payload.get("ai_active_id"):
+        active_id = _as_clean_str(payload.get("ai_active_id"), 80)
+        if active_id in allowed_ai_ids:
+            cfg["ai_active_id"] = active_id
+    if cfg.get("ai_active_id") not in allowed_ai_ids:
+        cfg["ai_active_id"] = DEFAULT_AI_ID
     with _CONFIG_LOCK:
         _save_config(cfg)
     return _public_config(cfg)
@@ -388,14 +648,14 @@ def _json_from_model_text(text: str) -> Any:
     return None
 
 
-def _ai_chat(cfg: Dict[str, str], messages: List[Dict[str, str]], timeout: Tuple[float, float] = (8, 35)) -> str:
-    key = cfg.get("ai_api_key") or ""
+def _ai_chat(provider: Dict[str, Any], messages: List[Dict[str, str]], timeout: Tuple[float, float] = (8, 35)) -> str:
+    key = provider.get("api_key") or ""
     if not key:
         raise RuntimeError("未配置 AI API Key")
-    base = (cfg.get("ai_base_url") or CONFIG_DEFAULTS["ai_base_url"]).rstrip("/")
+    base = (provider.get("base_url") or CONFIG_DEFAULTS["ai_base_url"]).rstrip("/")
     url = base if base.endswith("/chat/completions") else base + "/chat/completions"
     payload = {
-        "model": cfg.get("ai_model") or CONFIG_DEFAULTS["ai_model"],
+        "model": provider.get("model") or CONFIG_DEFAULTS["ai_model"],
         "messages": messages,
         "temperature": 0.1,
         "stream": False,
@@ -416,27 +676,34 @@ def _ai_chat(cfg: Dict[str, str], messages: List[Dict[str, str]], timeout: Tuple
         raise RuntimeError(_safe_error(exc))
 
 
-def _expand_query(query: str, cfg: Dict[str, str]) -> Tuple[str, List[str], Dict[str, Any]]:
+def _expand_query(query: str, cfg: Dict[str, Any]) -> Tuple[str, List[str], Dict[str, Any]]:
     cleaned = _clean_query(query)
-    terms = _dedupe_terms([cleaned] + _builtin_terms(cleaned))
+    terms = _dedupe_terms(_builtin_terms(cleaned) + [cleaned])
+    provider = _active_ai_provider(cfg)
     ai_info: Dict[str, Any] = {
-        "configured": bool(cfg.get("ai_api_key")),
+        "configured": bool(provider.get("api_key")),
         "used": False,
         "error": None,
+        "provider": provider.get("name") or "",
+        "provider_id": provider.get("id") or DEFAULT_AI_ID,
+        "query_en": "",
         "builtin_terms": list(terms),
     }
-    if cfg.get("ai_api_key"):
+    if provider.get("api_key"):
         prompt = (
             "You are a search planner for an object-detection model hub. "
+            "First translate the user's search into English, then generate related English search keywords. "
             "Return strict JSON only with this shape: "
-            '{"search_terms":["short English term", "another term"], "explanation_zh":"一句中文说明"}. '
-            "Provide 2 to 5 short English keywords suitable for finding public YOLO / object detection models "
-            "related to the user's target. Include synonyms, but do not invent model names. "
-            "If the query is already English, keep it and add useful synonyms."
+            '{"query_en":"short English translation", "search_terms":["short English term", "another term"], '
+            '"explanation_zh":"一句中文说明"}. '
+            "Give 2 to 5 concise English terms suitable for finding public YOLO / object detection models. "
+            "Include synonyms and closely related object names, but do not invent model names. "
+            "search_terms must be English even when the original query is Chinese. "
+            "explanation_zh must be Chinese and briefly explain what will be searched."
         )
         try:
             content = _ai_chat(
-                cfg,
+                provider,
                 [
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": "User search: " + cleaned},
@@ -446,8 +713,13 @@ def _expand_query(query: str, cfg: Dict[str, str]) -> Tuple[str, List[str], Dict
             parsed = _json_from_model_text(content) or {}
             extra = parsed.get("search_terms") if isinstance(parsed, dict) else []
             if isinstance(extra, list):
-                terms = _dedupe_terms(list(terms) + [str(item) for item in extra[:6]])
+                english = [str(item).strip() for item in extra[:6] if str(item).strip()]
+                if parsed.get("query_en"):
+                    english.insert(0, str(parsed["query_en"]).strip())
+                terms = _dedupe_terms(english + list(terms))
                 ai_info["used"] = True
+            if isinstance(parsed, dict) and parsed.get("query_en"):
+                ai_info["query_en"] = str(parsed["query_en"]).strip()[:120]
             if isinstance(parsed, dict) and parsed.get("explanation_zh"):
                 ai_info["explanation_zh"] = str(parsed["explanation_zh"])[:200]
         except Exception as exc:
@@ -455,6 +727,9 @@ def _expand_query(query: str, cfg: Dict[str, str]) -> Tuple[str, List[str], Dict
     # Keep the original query first, followed by at most six practical terms.
     terms = terms[:7]
     ai_info["terms"] = list(terms)
+    if not ai_info["query_en"]:
+        latin = _latin_terms(terms, limit=1)
+        ai_info["query_en"] = latin[0] if latin else (cleaned if not re.search(r"[\u3400-\u9fff]", cleaned) else "")
     return cleaned, terms, ai_info
 
 
@@ -500,6 +775,24 @@ def _json_response(response: requests.Response) -> Any:
         return response.json()
     except ValueError as exc:
         raise ProviderError("返回内容不是 JSON（%s）" % _safe_error(exc))
+
+
+def _plain_description(text: Any, limit: int = 1600) -> str:
+    """Reduce README markdown / HTML to readable prose for summaries."""
+    value = str(text or "")
+    if not value.strip():
+        return ""
+    value = re.sub(r"\A\s*---\s*\n.*?\n---\s*(?:\n|\Z)", "", value, count=1, flags=re.S)
+    value = re.sub(r"<!--.*?-->", " ", value, flags=re.S)
+    value = re.sub(r"```.*?```", " ", value, flags=re.S)
+    value = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", value)
+    value = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)
+    value = re.sub(r"<[^>]+>", " ", value)
+    value = re.sub(r"^\s{0,3}(?:#{1,6}|>|[-*+])\s*", "", value, flags=re.M)
+    value = value.replace("**", "").replace("__", "").replace("`", "")
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n\s*\n+", "\n", value).strip()
+    return value[:limit]
 
 
 def _safe_filename(name: str, fallback: str = "model.pt", max_len: int = 120) -> str:
@@ -640,6 +933,36 @@ def _result_id(provider: str, source_id: str) -> str:
     return hashlib.sha1((provider + ":" + source_id).encode("utf-8")).hexdigest()[:24]
 
 
+def _detect_architecture(*values: Any) -> str:
+    """Return a canonical YOLO architecture label found in the supplied text.
+
+    Example outputs: ``YOLO26s``, ``YOLO11n``, ``YOLOv8n``, ``YOLOX`` or
+    ``YOLOE``. Unknown versions return an empty string; the UI explains that
+    the architecture was not stated instead of guessing a version.
+    """
+    text = " ".join(str(value or "") for value in values if value is not None)
+    if not text:
+        return ""
+    match = re.search(r"(?<![a-z0-9])yolo[\s_-]*(?:v[\s_-]*)?(\d{1,2})([nsmlx])?(?=$|[^a-z0-9])", text, re.I)
+    if match:
+        version = int(match.group(1))
+        size = (match.group(2) or "").lower()
+        if version in (3, 4, 5, 6, 7, 8, 9, 10):
+            return "YOLOv%d%s" % (version, size)
+        return "YOLO%d%s" % (version, size)
+    match = re.search(r"(?<![a-z0-9])yoloe(?:[\s_-]+(?:v)?(\d{1,2}))?(?:[\s_-]*([nsmlx]))?(?=$|[^a-z0-9])", text, re.I)
+    if match:
+        version = match.group(1)
+        size = (match.group(2) or "").lower()
+        if version:
+            return "YOLOE-%s%s" % (version, size)
+        return "YOLOE" + size
+    match = re.search(r"(?<![a-z0-9])yolox(?:[\s_-]*([nsmlx]))?(?=$|[^a-z0-9])", text, re.I)
+    if match:
+        return "YOLOX" + (match.group(1) or "").lower()
+    return ""
+
+
 def _make_item(
     provider: str,
     source_id: str,
@@ -665,12 +988,16 @@ def _make_item(
     base_score: float = 0.0,
     summary: str = "",
     original_title: str = "",
+    architecture: str = "",
     _download: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     task = task if task in TASK_LABELS else "unknown"
     compatibility = compatibility if compatibility in COMPATIBILITY_LABELS else "link"
     if not download_available:
         compatibility = "link" if not download_blocked_reason else compatibility
+    detected_architecture = architecture or _detect_architecture(
+        original_title, title, source_id, " ".join(str(t) for t in (tags or [])), description,
+    )
     item: Dict[str, Any] = {
         "id": _result_id(provider, source_id),
         "provider": provider,
@@ -680,6 +1007,7 @@ def _make_item(
         "original_title": original_title or title or source_id,
         "title_zh": "",
         "summary": summary or "",
+        "architecture": detected_architecture,
         "url": url,
         "task": task,
         "task_label": TASK_LABELS.get(task, "其他任务"),
@@ -722,9 +1050,12 @@ def _chinese_summary(item: Dict[str, Any]) -> str:
                 else:
                     parts.append("%s %.1f" % (label, value))
                 break
+    architecture = item.get("architecture") or ""
+    if architecture:
+        parts.append("基于 %s 架构" % architecture)
     classes = item.get("classes") or []
     if classes:
-        parts.append("类别：" + "、".join(classes[:4]) + ("等 %d 类" % len(classes) if len(classes) > 4 else ""))
+        parts.append("共 %d 个类别" % len(classes))
     downloads = _format_downloads(item.get("downloads") or item.get("likes") or item.get("stars"))
     if downloads:
         if item.get("stars") and not item.get("downloads"):
@@ -740,7 +1071,15 @@ def _chinese_summary(item: Dict[str, Any]) -> str:
     if item.get("author"):
         parts.append("作者 " + item["author"])
     task_label = TASK_LABELS.get(item.get("task"), "目标检测")
-    return task_label + "模型" + ("：" + " · ".join(parts) if parts else "") + "。"
+    lead = task_label + "模型"
+    text = lead + ("：" + " · ".join(parts) if parts else "") + "。"
+    if item.get("download_available") and item.get("compatibility") == "native":
+        text += "可直接载入工具用于批量预标。"
+    elif item.get("download_available"):
+        text += "可下载本地权重，用于后续转换或进一步验证。"
+    else:
+        text += "当前仅提供来源页面，需要到原站查看获取方式。"
+    return text
 
 
 def _hits(text: str, term: str) -> int:
@@ -844,8 +1183,10 @@ def _catalog_cache(key: str, ttl: float, factory) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def _hf_endpoints(cfg: Dict[str, str]) -> List[str]:
-    values = [cfg.get("hf_endpoint") or "", "https://huggingface.co", "https://hf-mirror.com"]
+def _hf_endpoints(cfg: Optional[Dict[str, Any]] = None) -> List[str]:
+    # Hugging Face endpoints are deliberately fixed: only the default DeepSeek
+    # connection is editable at the top level, other services are opt-in.
+    values = ["https://hf-mirror.com", "https://huggingface.co"]
     result: List[str] = []
     for value in values:
         item = (value or "").strip().rstrip("/")
@@ -858,7 +1199,7 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     cfg = ctx["cfg"]
     terms = _latin_terms(ctx["terms"], 2)
     endpoints = _hf_endpoints(cfg)
-    token = cfg.get("hf_token") or ""
+    token = _platform_credential(cfg, "huggingface").get("api_key") or ""
     headers = {"Authorization": "Bearer " + token} if token else {}
     candidates: Dict[str, Dict[str, Any]] = {}
     working_endpoint: Optional[str] = None
@@ -926,6 +1267,15 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
                 response = _http_get(endpoint + "/api/models/" + quote(repo_id, safe="/"), headers=headers, timeout=(8, 14))
                 data = _json_response(response)
                 if isinstance(data, dict):
+                    try:
+                        readme = _http_get(
+                            endpoint + "/" + quote(repo_id, safe="/") + "/raw/main/README.md",
+                            headers=headers,
+                            timeout=(6, 14),
+                        )
+                        data["_readme"] = readme.text[:20000]
+                    except Exception:
+                        data["_readme"] = ""
                     return repo_id, data
             except Exception:
                 continue
@@ -970,6 +1320,8 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
         id2label = config_obj.get("id2label") if isinstance(config_obj.get("id2label"), dict) else None
         if id2label:
             classes = [str(value) for value in id2label.values()]
+        readme_description = _plain_description(detail.get("_readme") or "")
+        description = readme_description or str(card.get("description") or detail.get("description") or "")
         items.append(
             _make_item(
                 "huggingface",
@@ -981,7 +1333,7 @@ def _provider_huggingface(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
                 download_available=not bool(blocked),
                 download_format=download_format,
                 download_blocked_reason=blocked,
-                description=str(card.get("description") or ""),
+                description=description,
                 classes=classes,
                 tags=tags,
                 metrics={},
@@ -1067,7 +1419,57 @@ def _provider_ultralytics(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
             )
     if last_error and not results:
         raise ProviderError("Ultralytics Platform 搜索失败：" + _safe_error(last_error))
-    return list(results.values())
+    items = list(results.values())
+
+    def fetch_detail(item: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
+        ref = item.get("_download") or {}
+        url = "%s/api/models/%s/%s/%s" % (
+            base,
+            quote(str(ref.get("owner") or ""), safe=""),
+            quote(str(ref.get("project") or ""), safe=""),
+            quote(str(ref.get("model") or ""), safe=""),
+        )
+        try:
+            detail = _json_response(_http_get(url, timeout=(6, 12)))
+            nested = detail.get("model") if isinstance(detail, dict) and isinstance(detail.get("model"), dict) else detail
+            return item["id"], nested if isinstance(nested, dict) else None
+        except Exception:
+            return item["id"], None
+
+    details: Dict[str, Optional[Dict[str, Any]]] = {}
+    if items:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+            for item_id, detail in executor.map(fetch_detail, items):
+                details[item_id] = detail
+    for item in items:
+        detail = details.get(item["id"]) or {}
+        if not detail:
+            continue
+        train_args = detail.get("trainArgs") if isinstance(detail.get("trainArgs"), dict) else {}
+        base_model = str(detail.get("baseModel") or train_args.get("model") or "")
+        architecture = _detect_architecture(base_model)
+        if architecture:
+            item["architecture"] = architecture
+        detail_metrics = detail.get("metrics") if isinstance(detail.get("metrics"), dict) else {}
+        if detail_metrics and not item.get("metrics"):
+            item["metrics"] = detail_metrics
+        if not item.get("license") and detail.get("license"):
+            item["license"] = str(detail.get("license") or "")
+        facts = []
+        if item.get("description"):
+            facts.append(str(item["description"]).rstrip(".") + ".")
+        if detail.get("projectName"):
+            facts.append("Project name: %s." % detail.get("projectName"))
+        if base_model:
+            facts.append("Base model: %s." % base_model)
+        if detail.get("epochs"):
+            facts.append("Trained for %s epochs." % detail.get("epochs"))
+        if detail_metrics:
+            facts.append("Reported validation metrics: %s." % json.dumps(detail_metrics, ensure_ascii=False))
+        if facts:
+            item["description"] = " ".join(facts)[:1000]
+        item["summary"] = _chinese_summary(item)
+    return items
 
 
 MODELSCOPE_SEARCH_URL = "https://modelscope.cn/api/v1/dolphin/models"
@@ -1076,7 +1478,7 @@ MODELSCOPE_SEARCH_URL = "https://modelscope.cn/api/v1/dolphin/models"
 def _provider_modelscope(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     cfg = ctx["cfg"]
     terms = _dedupe_terms([ctx["query"]] + _latin_terms(ctx["terms"], 2))[:3]
-    token = cfg.get("modelscope_token") or ""
+    token = _platform_credential(cfg, "modelscope").get("api_key") or ""
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -1153,13 +1555,63 @@ def _provider_modelscope(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
         # The web UI and search API may occasionally rate-limit anonymous
         # requests. Keep the message concise instead of failing the whole search.
         raise ProviderError("ModelScope 搜索失败：" + _safe_error(last_error))
-    return list(found.values())
+    ordered = sorted(
+        found.values(),
+        key=lambda item: (
+            sum(_hits(str(item.get("title") or "") + " " + " ".join(item.get("tags") or []), term) for term in ctx["terms"]),
+            item.get("downloads") or 0,
+        ),
+        reverse=True,
+    )
+
+    def fetch_detail(item: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
+        ref = item.get("_download") or {}
+        url = "https://modelscope.cn/api/v1/models/%s/%s" % (
+            quote(str(ref.get("owner") or ""), safe=""),
+            quote(str(ref.get("name") or ""), safe=""),
+        )
+        try:
+            data = _json_response(_http_get(url, headers=headers, timeout=(6, 14)))
+            detail = data.get("Data") if isinstance(data, dict) else None
+            return item["id"], detail if isinstance(detail, dict) else None
+        except Exception:
+            return item["id"], None
+
+    details: Dict[str, Optional[Dict[str, Any]]] = {}
+    if ordered:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            for item_id, detail in executor.map(fetch_detail, ordered[:12]):
+                details[item_id] = detail
+    for item in ordered:
+        detail = details.get(item["id"]) or {}
+        if not detail:
+            continue
+        chinese_name = _as_clean_str(detail.get("ChineseName"), 120)
+        if chinese_name:
+            item["title_zh"] = chinese_name
+        description = _plain_description(detail.get("ReadMeContent") or "", 1600) or _as_clean_str(detail.get("Description"), 1000)
+        if description:
+            item["description"] = description[:1000]
+        if not item.get("license") and detail.get("License"):
+            item["license"] = _as_clean_str(detail.get("License"), 120)
+        base_model = detail.get("BaseModel")
+        hint = ""
+        if isinstance(base_model, str):
+            hint = base_model
+        elif isinstance(base_model, dict):
+            hint = str(base_model.get("Name") or base_model.get("Model") or "")
+        detected = _detect_architecture(hint)
+        if detected:
+            item["architecture"] = detected
+        item["summary"] = _chinese_summary(item)
+    return ordered
 
 
-def _kaggle_headers(cfg: Dict[str, str]) -> Dict[str, str]:
+def _kaggle_headers(cfg: Dict[str, Any]) -> Dict[str, str]:
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-    username = cfg.get("kaggle_username") or ""
-    key = cfg.get("kaggle_key") or ""
+    credential = _platform_credential(cfg, "kaggle")
+    username = credential.get("username") or ""
+    key = credential.get("api_key") or ""
     if username and key:
         token = base64.b64encode((username + ":" + key).encode("utf-8")).decode("ascii")
         headers["Authorization"] = "Basic " + token
@@ -1310,9 +1762,9 @@ def _provider_kaggle(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     return items
 
 
-def _github_headers(cfg: Dict[str, str]) -> Dict[str, str]:
+def _github_headers(cfg: Dict[str, Any]) -> Dict[str, str]:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT}
-    token = cfg.get("github_token") or ""
+    token = _platform_credential(cfg, "github").get("api_key") or ""
     if token:
         headers["Authorization"] = "Bearer " + token
     return headers
@@ -1347,7 +1799,7 @@ def _provider_github(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     if last_error and not repos:
         raise ProviderError("GitHub 搜索失败：" + _safe_error(last_error))
     ordered = sorted(repos.values(), key=lambda repo: repo.get("stargazers_count") or 0, reverse=True)
-    limit = 5 if cfg.get("github_token") else 3
+    limit = 5 if _platform_credential(cfg, "github").get("api_key") else 3
     items: List[Dict[str, Any]] = []
     for repo in ordered[:limit]:
         full_name = str(repo.get("full_name") or "")
@@ -1439,7 +1891,7 @@ def _roboflow_refs(raw: Dict[str, Any]) -> Tuple[str, str, List[str]]:
 
 def _provider_roboflow(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     cfg = ctx["cfg"]
-    key = cfg.get("roboflow_api_key") or ""
+    key = _platform_credential(cfg, "roboflow").get("api_key") or ""
     if not key:
         raise MissingKeyError("配置 Roboflow API Key 后启用该来源")
     headers = {"Authorization": "Bearer " + key}
@@ -1759,7 +2211,7 @@ def _run_provider(meta: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict[
         status = "error"
         message = _safe_error(exc)
     elapsed = (time.monotonic() - started) * 1000.0
-    if provider_id == "github" and not ctx["cfg"].get("github_token"):
+    if provider_id == "github" and not _platform_credential(ctx["cfg"], "github").get("api_key"):
         if status == "ok":
             status = "warn"
             message = "未配置 GitHub Token；本次仅检查前 3 个仓库，匿名 API 限额较低"
@@ -1768,11 +2220,12 @@ def _run_provider(meta: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict[
     return items, _provider_status(provider_id, status, len(items), message, elapsed)
 
 
-def _ai_rerank(cfg: Dict[str, str], query: str, items: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def _ai_rerank(cfg: Dict[str, Any], query: str, items: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     info: Dict[str, Any] = {"used": False, "error": None}
-    if not cfg.get("ai_api_key") or not items:
+    provider = _active_ai_provider(cfg)
+    if not provider.get("api_key") or not items:
         return items, info
-    candidates = items[:18]
+    candidates = items[:MAX_RESULTS]
     compact = []
     for item in candidates:
         compact.append(
@@ -1782,25 +2235,38 @@ def _ai_rerank(cfg: Dict[str, str], query: str, items: List[Dict[str, Any]]) -> 
                 "title": item["title"],
                 "description": (item.get("description") or "")[:260],
                 "task": item.get("task_label") or item.get("task"),
+                "architecture": item.get("architecture") or "unknown",
                 "classes": (item.get("classes") or [])[:10],
                 "tags": (item.get("tags") or [])[:8],
                 "license": item.get("license") or "",
                 "download_format": item.get("download_format") or "",
+                "size_bytes": item.get("size_bytes") or 0,
+                "downloads": item.get("downloads") or item.get("likes") or item.get("stars") or 0,
+                "can_download": bool(item.get("download_available")),
+                "compatibility": item.get("compatibility_label") or "",
             }
         )
     prompt = (
-        "You rank public YOLO model candidates for a user's target. "
-        "Use only the supplied metadata; do not invent metrics, classes, or licenses. "
+        "You localize and rank public YOLO model candidates for a Chinese-speaking user's target. "
+        "Use ONLY the supplied metadata. Never invent metrics, classes, datasets, licenses, or capabilities. "
+        "All descriptions available to you may be in English; read them and write Chinese. "
         "Return strict JSON only: "
-        '{"items":[{"id":"candidate id","relevance":0-100,"title_zh":"简短中文标题",'
-        '"summary_zh":"1-2 句中文说明"}]}. '
+        '{"items":[{"id":"candidate id","relevance":0-100,"title_zh":"简短自然的中文模型名称",'
+        '"summary_zh":"2-3 句中文简介"}]}. '
+        "title_zh must be a product-style Chinese name describing what the model detects or its domain, "
+        "for example 新鲜罗非鱼检测 for a tilapia detection model. Do not merely transliterate the English "
+        "repository name, do not start with 中文：, and do not use vague titles like 目标检测模型 when the "
+        "provided object/domain metadata makes the Chinese subject clear. Keep a short technical suffix only "
+        "when useful. summary_zh must be natural Chinese: explain what the model is for, its subject/classes "
+        "or domain, dataset or training background if stated, and its YOLO architecture together with useful "
+        "metrics or download caveats when present. Do not copy English sentences verbatim. "
         "Higher relevance means the model is more likely useful for the target as a pre-labeling / fine-tuning starting point. "
         "Prefer object-detection models that can be used directly when relevance is otherwise similar. "
-        "Give every item a Chinese title and a Chinese summary."
+        "Give EVERY item both a Chinese title and a Chinese summary, even if the metadata is sparse."
     )
     try:
         content = _ai_chat(
-            cfg,
+            provider,
             [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": "Target query: " + query + "\n\nCandidates JSON:\n" + json.dumps(compact, ensure_ascii=False)},
@@ -1819,8 +2285,9 @@ def _ai_rerank(cfg: Dict[str, str], query: str, items: List[Dict[str, Any]]) -> 
             if not entry:
                 continue
             ai_score = _as_float(entry.get("relevance"))
-            title_zh = str(entry.get("title_zh") or "").strip()[:72]
-            summary_zh = str(entry.get("summary_zh") or "").strip()[:240]
+            title_zh = re.sub(r"^\s*(?:中文(?:名|名称|标题)?|中文名称)\s*[:：]\s*", "", str(entry.get("title_zh") or "").strip())[:72]
+            summary_zh = str(entry.get("summary_zh") or "").strip()
+            summary_zh = re.sub(r"^\s*中文(?:简介|摘要)?\s*[:：]\s*", "", summary_zh)[:420]
             if title_zh:
                 item["title_zh"] = title_zh
             if summary_zh:
@@ -1834,6 +2301,45 @@ def _ai_rerank(cfg: Dict[str, str], query: str, items: List[Dict[str, Any]]) -> 
     except Exception as exc:
         info["error"] = _safe_error(exc)
     return items, info
+
+
+def _chinese_subject(query: str) -> str:
+    cleaned = _clean_query(query)
+    if re.search(r"[\u3400-\u9fff]", cleaned):
+        subject = re.sub(r"(?:的)?(?:目标)?(?:检测|识别|标注|分割|分类)?(?:模型|数据集|图片|图像|照片|视频)?$", "", cleaned).strip()
+        subject = re.sub(r"(?:的)?(?:目标)?(?:检测|识别|标注|分割|分类)$", "", subject).strip()
+        return subject[:20]
+    low = cleaned.lower().strip()
+    if low.startswith("yolo"):
+        return ""
+    for zh, values in sorted(BUILTIN_QUERY_TERMS.items(), key=lambda pair: len(pair[1]), reverse=True):
+        if low == zh.lower() or low in [str(value).lower() for value in values]:
+            return zh
+    return ""
+
+
+def _localize_items(items: List[Dict[str, Any]], query: str) -> None:
+    """Guarantee a Chinese title and summary even when no AI provider is set."""
+    subject = _chinese_subject(query)
+    for item in items:
+        if not item.get("title_zh"):
+            architecture = item.get("architecture") or ""
+            task_label = TASK_LABELS.get(item.get("task"), "目标检测")
+            if subject:
+                item["title_zh"] = subject + task_label + "模型"
+            elif architecture:
+                item["title_zh"] = architecture + " " + task_label + "模型"
+            else:
+                item["title_zh"] = "公开" + task_label + "模型"
+        if not item.get("summary"):
+            item["summary"] = _chinese_summary(item)
+        # Architecture may be explicitly supplied by a provider but missing on
+        # older cached objects; keep one final deterministic pass.
+        if not item.get("architecture"):
+            item["architecture"] = _detect_architecture(
+                item.get("original_title"), item.get("title"), item.get("source_id"),
+                " ".join(str(t) for t in item.get("tags") or []), item.get("description"),
+            )
 
 
 def search_models(query: str) -> Dict[str, Any]:
@@ -1854,6 +2360,7 @@ def search_models(query: str) -> Dict[str, Any]:
             statuses.append(status)
 
     finalized = _finalize_items(results_raw, terms)
+    _localize_items(finalized, cleaned)
     for item in finalized:
         provider_kept[item["provider"]] = provider_kept.get(item["provider"], 0) + 1
     for status in statuses:
@@ -1863,6 +2370,7 @@ def search_models(query: str) -> Dict[str, Any]:
             status["status"] = "empty"
 
     finalized, rerank_info = _ai_rerank(cfg, cleaned, finalized)
+    _localize_items(finalized, cleaned)
     ai_info["rerank_used"] = bool(rerank_info.get("used"))
     if rerank_info.get("error"):
         ai_info["rerank_error"] = rerank_info["error"]
@@ -1892,6 +2400,7 @@ def search_models(query: str) -> Dict[str, Any]:
     return {
         "ok": True,
         "query": cleaned,
+        "query_en": ai_info.get("query_en") or "",
         "query_terms": terms,
         "ai": ai_info,
         "providers": statuses,
@@ -1923,7 +2432,12 @@ def _prepare_target_dir(raw_target: Optional[str]) -> Path:
     return target.resolve()
 
 
-def _stream_to_file(url: str, destination: Path, headers: Optional[Dict[str, str]] = None) -> int:
+def _stream_to_file(
+    url: str,
+    destination: Path,
+    headers: Optional[Dict[str, str]] = None,
+    progress: Optional[Any] = None,
+) -> int:
     merged = {"User-Agent": USER_AGENT}
     if headers:
         merged.update(headers)
@@ -1936,15 +2450,20 @@ def _stream_to_file(url: str, destination: Path, headers: Optional[Dict[str, str
                     if response.status_code >= 400:
                         raise ValueError("下载服务器返回 HTTP %s" % response.status_code)
                     length = response.headers.get("content-length")
-                    if length and length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
+                    total = int(length) if length and length.isdigit() else 0
+                    if total > MAX_DOWNLOAD_BYTES:
                         raise ValueError("模型文件超过 3 GB 安全上限，已取消下载")
                     written = 0
+                    if progress:
+                        progress("downloading", 0, total)
                     with tmp.open("wb") as handle:
                         for chunk in response.iter_content(chunk_size=DOWNLOAD_CHUNK):
                             if not chunk:
                                 continue
                             handle.write(chunk)
                             written += len(chunk)
+                            if progress:
+                                progress("downloading", written, total)
                             if written > MAX_DOWNLOAD_BYTES:
                                 raise ValueError("模型文件超过 3 GB 安全上限，已取消下载")
                 os.replace(str(tmp), str(destination))
@@ -1975,8 +2494,9 @@ def _resolve_hf_download(item: Dict[str, Any], cfg: Dict[str, str]) -> Dict[str,
     if not url:
         raise ValueError("这个模型没有可用的下载地址")
     headers: Dict[str, str] = {}
-    if ref.get("requires_hf_token") and cfg.get("hf_token"):
-        headers["Authorization"] = "Bearer " + cfg["hf_token"]
+    hf_token = _platform_credential(cfg, "huggingface").get("api_key") or ""
+    if ref.get("requires_hf_token") and hf_token:
+        headers["Authorization"] = "Bearer " + hf_token
     return {"url": url, "headers": headers, "filename": str(ref.get("filename") or "model.pt")}
 
 
@@ -2003,7 +2523,7 @@ def _resolve_modelscope_download(item: Dict[str, Any], cfg: Dict[str, str]) -> D
     owner = str(ref.get("owner") or "")
     name = str(ref.get("name") or "")
     headers = {}
-    token = cfg.get("modelscope_token") or ""
+    token = _platform_credential(cfg, "modelscope").get("api_key") or ""
     if token:
         headers["Authorization"] = "Bearer " + token
     api_url = "https://modelscope.cn/api/v1/models/%s/%s/repo/files" % (quote(owner, safe=""), quote(name, safe=""))
@@ -2039,7 +2559,7 @@ def _resolve_modelscope_download(item: Dict[str, Any], cfg: Dict[str, str]) -> D
 
 def _resolve_roboflow_download(item: Dict[str, Any], cfg: Dict[str, str]) -> Dict[str, Any]:
     ref = item.get("_download") or {}
-    key = cfg.get("roboflow_api_key") or ""
+    key = _platform_credential(cfg, "roboflow").get("api_key") or ""
     if not key:
         raise ValueError("下载 Roboflow 模型需要先在 API 设置中配置 Roboflow API Key")
     workspace = str(ref.get("workspace") or "")
@@ -2166,7 +2686,12 @@ def _extract_kaggle_archive(archive_path: Path, target_dir: Path, slug: str) -> 
         }
 
 
-def _download_kaggle_archive(item: Dict[str, Any], target_dir: Path, cfg: Dict[str, str]) -> Dict[str, Any]:
+def _download_kaggle_archive(
+    item: Dict[str, Any],
+    target_dir: Path,
+    cfg: Dict[str, str],
+    progress: Optional[Any] = None,
+) -> Dict[str, Any]:
     ref = item.get("_download") or {}
     url = str(ref.get("url") or "")
     if not url:
@@ -2174,11 +2699,13 @@ def _download_kaggle_archive(item: Dict[str, Any], target_dir: Path, cfg: Dict[s
     headers = _kaggle_headers(cfg)
     with tempfile.TemporaryDirectory(prefix="studio_kaggle_model_") as temp_dir:
         archive_path = Path(temp_dir) / "model.tar.gz"
-        _stream_to_file(url, archive_path, headers)
+        _stream_to_file(url, archive_path, headers, progress=progress)
+        if progress:
+            progress("extracting", archive_path.stat().st_size, archive_path.stat().st_size)
         return _extract_kaggle_archive(archive_path, target_dir, str(ref.get("slug") or "kaggle_model"))
 
 
-def download_result(result_id: str, target_dir: Optional[str] = None) -> Dict[str, Any]:
+def download_result(result_id: str, target_dir: Optional[str] = None, progress: Optional[Any] = None) -> Dict[str, Any]:
     if not result_id:
         raise ValueError("缺少模型结果 ID，请重新搜索后再下载")
     with _CACHE_LOCK:
@@ -2193,12 +2720,12 @@ def download_result(result_id: str, target_dir: Optional[str] = None) -> Dict[st
     directory = _prepare_target_dir(target_dir)
     try:
         if item.get("provider") == "kaggle":
-            result = _download_kaggle_archive(item, directory, cfg)
+            result = _download_kaggle_archive(item, directory, cfg, progress=progress)
         else:
             spec = _resolve_download(item, cfg)
             filename = _safe_filename(str(spec.get("filename") or "model.pt"), "model.pt")
             destination = _unique_path(directory, filename)
-            written = _stream_to_file(str(spec["url"]), destination, spec.get("headers"))
+            written = _stream_to_file(str(spec["url"]), destination, spec.get("headers"), progress=progress)
             result = {"saved_path": str(destination), "primary_path": str(destination), "files": [str(destination)], "bytes": written}
     except ValueError:
         raise
@@ -2217,3 +2744,127 @@ def download_result(result_id: str, target_dir: Optional[str] = None) -> Dict[st
         }
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Background download tasks with byte-level progress
+# ---------------------------------------------------------------------------
+
+_DOWNLOAD_TASKS: Dict[str, Dict[str, Any]] = {}
+_DOWNLOAD_TASKS_LOCK = threading.RLock()
+DOWNLOAD_TASK_TTL_SECONDS = 3600
+
+
+def _prune_download_tasks() -> None:
+    cutoff = _now() - DOWNLOAD_TASK_TTL_SECONDS
+    with _DOWNLOAD_TASKS_LOCK:
+        expired = [
+            task_id for task_id, task in _DOWNLOAD_TASKS.items()
+            if task.get("updated_at", 0) < cutoff
+        ]
+        for task_id in expired:
+            _DOWNLOAD_TASKS.pop(task_id, None)
+        if len(_DOWNLOAD_TASKS) > 120:
+            finished = sorted(
+                (task for task in _DOWNLOAD_TASKS.values() if task.get("status") in ("done", "error")),
+                key=lambda task: task.get("updated_at", 0),
+            )
+            for task in finished[:max(0, len(_DOWNLOAD_TASKS) - 100)]:
+                _DOWNLOAD_TASKS.pop(task.get("task_id"), None)
+
+
+def _public_download_task(task: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "task_id": task.get("task_id"),
+        "result_id": task.get("result_id"),
+        "status": task.get("status"),
+        "percent": task.get("percent", 0),
+        "downloaded": task.get("downloaded", 0),
+        "total": task.get("total", 0),
+        "message": task.get("message", ""),
+        "error": task.get("error", ""),
+        "result": task.get("result"),
+        "created_at": task.get("created_at", 0),
+        "updated_at": task.get("updated_at", 0),
+    }
+
+
+def get_download_task(task_id: str) -> Optional[Dict[str, Any]]:
+    _prune_download_tasks()
+    with _DOWNLOAD_TASKS_LOCK:
+        task = _DOWNLOAD_TASKS.get(str(task_id or ""))
+        return _public_download_task(task) if task else None
+
+
+def start_download_task(result_id: str, target_dir: Optional[str] = None) -> Dict[str, Any]:
+    _prune_download_tasks()
+    task_id = "dl_" + uuid.uuid4().hex
+    now = _now()
+    task: Dict[str, Any] = {
+        "task_id": task_id,
+        "result_id": result_id,
+        "status": "queued",
+        "percent": 0,
+        "downloaded": 0,
+        "total": 0,
+        "message": "准备下载…",
+        "error": "",
+        "result": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    with _DOWNLOAD_TASKS_LOCK:
+        _DOWNLOAD_TASKS[task_id] = task
+
+    def on_progress(stage: str, downloaded: int, total: int) -> None:
+        with _DOWNLOAD_TASKS_LOCK:
+            current = _DOWNLOAD_TASKS.get(task_id)
+            if not current:
+                return
+            current["downloaded"] = max(0, int(downloaded or 0))
+            current["total"] = max(0, int(total or 0))
+            current["status"] = stage
+            if stage == "extracting":
+                current["message"] = "下载完成，正在解压模型包…"
+            elif current["total"] > 0:
+                current["percent"] = max(0, min(100, int(current["downloaded"] * 100 / current["total"])))
+                current["message"] = "正在下载模型权重…"
+            else:
+                current["percent"] = 0
+                current["message"] = "正在下载模型权重…"
+            current["updated_at"] = _now()
+
+    def worker() -> None:
+        try:
+            result = download_result(result_id, target_dir, progress=on_progress)
+            with _DOWNLOAD_TASKS_LOCK:
+                current = _DOWNLOAD_TASKS.get(task_id)
+                if current is not None:
+                    current.update(
+                        {
+                            "status": "done",
+                            "percent": 100,
+                            "downloaded": int(result.get("bytes") or current.get("downloaded") or 0),
+                            "total": int(current.get("total") or result.get("bytes") or 0),
+                            "message": "下载完成",
+                            "result": result,
+                            "updated_at": _now(),
+                        }
+                    )
+        except Exception as exc:
+            with _DOWNLOAD_TASKS_LOCK:
+                current = _DOWNLOAD_TASKS.get(task_id)
+                if current is not None:
+                    current.update(
+                        {
+                            "status": "error",
+                            "message": "下载失败",
+                            "error": _safe_error(exc),
+                            "updated_at": _now(),
+                        }
+                    )
+
+    thread = threading.Thread(target=worker, name="model-download-" + task_id[-8:], daemon=True)
+    thread.start()
+    with _DOWNLOAD_TASKS_LOCK:
+        return _public_download_task(task)

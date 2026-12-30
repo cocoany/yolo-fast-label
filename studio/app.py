@@ -176,13 +176,9 @@ class ModelSearchConfigIn(BaseModel):
     ai_api_key: Optional[str] = None
     ai_base_url: Optional[str] = None
     ai_model: Optional[str] = None
-    hf_token: Optional[str] = None
-    hf_endpoint: Optional[str] = None
-    roboflow_api_key: Optional[str] = None
-    modelscope_token: Optional[str] = None
-    github_token: Optional[str] = None
-    kaggle_username: Optional[str] = None
-    kaggle_key: Optional[str] = None
+    ai_active_id: Optional[str] = None
+    ai_providers: Optional[List[Dict[str, Any]]] = None
+    platform_credentials: Optional[List[Dict[str, Any]]] = None
     clear_keys: bool = False
 
 
@@ -687,6 +683,24 @@ def download_public_model(payload: ModelDownloadIn) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail="写入模型文件失败：%s" % exc)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="模型下载失败：%s" % model_search._safe_error(exc))
+
+
+@app.post("/api/model-search/download/start")
+def start_public_model_download(payload: ModelDownloadIn) -> Dict[str, Any]:
+    try:
+        return model_search.start_download_task(payload.result_id, payload.target_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="启动模型下载失败：%s" % model_search._safe_error(exc))
+
+
+@app.get("/api/model-search/download/status/{task_id}")
+def public_model_download_status(task_id: str) -> Dict[str, Any]:
+    task = model_search.get_download_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="下载任务不存在或已过期")
+    return task
 
 
 @app.post("/api/projects/{project_id}/custom-models/inspect")

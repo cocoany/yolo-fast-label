@@ -2,7 +2,7 @@
 
 一个本地运行的 YOLO 闭环标注与主动学习工作台：**人工标注 → 数据增强 → 训练 → 批量预标 → 复查 → 导出 → 再训练**。后端使用 FastAPI，前端是无需构建的原生 HTML / CSS / JavaScript，面向 Windows 单机使用，数据默认保存在本机。
 
-当前版本：**v0.13.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
+当前版本：**v0.13.1** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
 
 ![标注工作台](docs/screenshots/label.png)
 
@@ -15,7 +15,7 @@
 - **数据增强**：24 项增强参数、4 个内置方案和自定义方案；同一套方案支持训练时的在线增强和导出的离线增强；训练 / 验证 / 测试集的划分固定。
 - **训练与模型**：支持 YOLO26、YOLO11、YOLOv8 官方权重和项目内续训；单线程任务队列、按轮保存模型和评测结果；无 CUDA 时自动回退 CPU。
 - **批量预标**：使用项目模型或自定义 `.pt` 权重；类别按名称映射、缺失类别自动创建；仅未标注 / 未标注 + 草稿 / 全部（含已确认，覆盖前备份）三种范围；支持试跑 20 张。
-- **公开模型搜索**：批量预标右侧可输入目标类别或场景（如“鱼类”“安全帽”“车辆”），聚合 10 个模型来源，按相关度排序显示中文卡片、来源链接和下载按钮；下载路径可自定义，符合条件的 `.pt` 可继续“载入预标”。
+- **公开模型搜索**：批量预标右侧输入目标（如“鱼”“安全帽”“车辆”），先把目标翻译成英文、生成相关英文检索词并并行搜索 10 个来源，再用 AI 生成中文模型名、2–3 句中文简介和相关度重排；卡片标出“基于 YOLO26s / YOLOv8n 等”架构版本、来源、许可证和下载按钮。下载时显示真实百分比、已下载字节 / 总大小，完成后符合条件 `.pt` 可继续“载入预标”。
 - **复查队列**：空结果优先、低置信优先；支持人工改框、确认、确认无目标和批量接受草稿。
 - **导出数据集**：TXT / XML / JSON；可直接写入所选文件夹（覆盖同名文件前确认）或在所选位置新建子文件夹；也可下载 ZIP。
 - **Agent Skill**：[`yolo-model-search`](.agents/skills/yolo-model-search/SKILL.md) 让 coding agent 通过本机接口搜索、比较和下载公开模型。
@@ -52,7 +52,7 @@ python -m venv .venv
 | 来源 | 说明 |
 |---|---|
 | Ultralytics Platform | 官方与社区公开 YOLO 模型，按场景 / 任务检索，下载 `.pt` |
-| Hugging Face | 社区微调模型；默认通过 `hf-mirror.com` 读取，可在设置中改为官方端点 |
+| Hugging Face | 社区微调模型；按 `hf-mirror.com` → `huggingface.co` 顺序读取，端点固定不开放设置 |
 | Roboflow Universe | 场景模型丰富；搜索和下载需要 Roboflow API Key |
 | ModelScope 魔搭 | 官方与社区模型，包含部分中文场景模型 |
 | Kaggle Models | 官方与少量社区模型；自动下载并解压 PyTorch 模型包 |
@@ -62,9 +62,11 @@ python -m venv .venv
 | ONNX Model Zoo | 传统 YOLOv2 / v3 / v4 ONNX 模型 |
 | NVIDIA TAO | YOLO 基础模型；权重需 NGC 账号从官方下载 |
 
-卡片会显示中文摘要、任务类型、兼容性、许可证、来源链接、相关度和右下角下载按钮。中文查询会先通过内置词典扩展，再可选用 OpenAI 兼容的 **AI API Key** 做关键词扩展、中文标题与摘要生成和相关度重排。
+搜索流程：**中文目标 → AI 翻译成英文 / 生成相关词 → 全平台搜索 → 逐条读取模型元信息和 README → 中文名称、中文简介、相关度重排**。卡片的一级标题是中文名称（例如“新鲜罗非鱼检测”），下方显示中文简介和架构标识（例如“基于 YOLO26n”）；原始模型名、来源、任务、兼容性、类别、指标、许可证和来源链接保留为辅助信息。结果全部为中文展示；没有可用 AI Key 时使用内置词典和确定性规则：仍会给出中文标题与中文摘要，但无法把任意英文 README 翻译成具体的中文描述，标题通常为“鱼类目标检测模型”这类通用名称。
 
-在 **API / AI 设置** 中可以配置：AI API 地址 / 模型 / Key、Hugging Face 端点与 Token、Roboflow API Key、ModelScope Token、GitHub Token、Kaggle 凭据。API Key 只保存在运行后端本机的 `studio_data/model_search_config.json`（该文件不会进入 Git，也不会回显到浏览器）；不配置 Key 时，公开可用来源仍能搜索。
+下载通过后端任务执行：界面显示真实进度条（百分比、已下载字节 / 总大小、下载中 / 解压中状态）；服务器没有返回总大小时使用不确定进度动画。下载完成后卡片显示保存路径和“载入预标”按钮（仅 Ultralytics 兼容 `.pt`）。
+
+在 **API / AI 设置** 中，固定展示的只有默认 **DeepSeek** 的 API 地址、模型名（默认 `deepseek-chat`）和 API Key；这些由使用者自行填写。其他 OpenAI 兼容 AI 接口通过“＋ 添加 AI 接口”手动添加（名称、API 地址、模型名、Key，并可选择当前使用的接口）；Hugging Face、Roboflow、ModelScope、GitHub、Kaggle 平台凭据通过“＋ 添加平台 API”逐项手动添加，可删除或更换。**不再固定展示或保留 Hugging Face 端点、Roboflow API Key、ModelScope Token、GitHub Token、Kaggle 凭据等字段**；Roboflow Universe 只有在用户手动添加其 API Key 后才启用。API Key 只保存在运行后端本机的 `studio_data/model_search_config.json`（该文件不会进入 Git，也不会回显到浏览器）；不配置任何 Key 时，公开来源仍能匿名搜索。
 
 > 网络说明：搜索和下载会把搜索词 / 模型标识发送给对应模型平台，下载权重时由平台或 CDN 提供文件；**项目图片、标注和训练数据不会发送到这些模型平台**。如果启用 AI Key，搜索词和候选模型元数据会发送到你配置的 AI 接口。各平台的模型许可证和下载条款请以来源页面为准。
 
@@ -90,7 +92,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe .agents\skills\yolo-model-search\scripts\model_search_cli.py download RESULT_ID --dir "D:\models"
 ```
 
-CLI 默认访问 `http://127.0.0.1:8765`；结果 ID 在服务端缓存约 30 分钟，过期后重新搜索。
+CLI 默认访问 `http://127.0.0.1:8765`；结果 ID 在服务端缓存约 30 分钟，过期后重新搜索。CLI 的 `download` 是同步调用（完成后输出保存路径），界面上的卡片下载才是带百分比的后台任务；搜索输出会显示中文标题、架构版本和中文摘要。
 
 ## 项目结构
 

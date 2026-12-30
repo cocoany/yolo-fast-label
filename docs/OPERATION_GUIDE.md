@@ -1,6 +1,6 @@
 # 标循环 · 操作教程
 
-本教程对应 v0.13.0。页面里点击左侧导航底部的 **操作教程** 也能打开同样的内容，不需要脱离软件。
+本教程对应 v0.13.1。页面里点击左侧导航底部的 **操作教程** 也能打开同样的内容，不需要脱离软件。
 
 ## 1. 启动与新建项目
 
@@ -338,7 +338,10 @@
   - 识别成功：直接显示“自动识别为基础架构：YOLO26n / YOLO11n / YOLOv8n 等”，点击“载入并用于预标”即可；
   - 识别失败：弹出“基础架构”下拉框，手动选择后载入，来源会记录为“手动选择”。
   - 模型类别按名称匹配当前项目；缺失类别会自动创建。自定义模型只出现在批量预标的模型列表里，不进入训练页的续训权重列表。权重文件会复制到项目目录。
-- **右侧开源模型搜索**：输入目标类别或场景（如“鱼类”），会同时搜索 Ultralytics Platform、Hugging Face、Roboflow Universe、ModelScope、Kaggle Models、GitHub、MMYOLO、PaddleDetection、ONNX Model Zoo、NVIDIA TAO。卡片会显示中文摘要、任务、兼容性、许可证、来源链接和相关度。可在“API / AI 设置”中配置 AI API Key、各平台 Token 和爬虫回退；下载路径可自定义，下载后的 Ultralytics 兼容 `.pt` 可直接“载入预标”。Roboflow 搜索需要 API Key；非 Ultralytics 格式会标明需要转换。
+- **右侧开源模型搜索**：输入目标类别或场景（如“鱼”），会同时搜索 Ultralytics Platform、Hugging Face、Roboflow Universe、ModelScope、Kaggle Models、GitHub、MMYOLO、PaddleDetection、ONNX Model Zoo、NVIDIA TAO。设置了当前 AI 接口时，流程是“目标翻译成英文 → 生成相关英文检索词 → 各平台搜索 → 生成中文名称、中文简介和相关度重排”。卡片标题使用中文名称（例如“新鲜罗非鱼检测”），下面显示中文简介和“基于 YOLO26n / YOLOv8n”等架构标识；原模型名作为副标题，同时保留来源、任务、兼容性、类别、许可证、来源链接和相关度。
+- **AI 与平台 API 设置**：点“API / AI 设置”。窗口中固定只展示默认 DeepSeek 的 API 地址、模型名和 API Key（由使用者自行填写，默认地址 `https://api.deepseek.com/v1`、模型 `deepseek-chat`）。其他 OpenAI 兼容 AI 接口点“＋ 添加 AI 接口”手动填写；平台凭据点“＋ 添加平台 API”按需选择 Hugging Face / Roboflow / ModelScope / GitHub / Kaggle 后填写。可删除已添加项，并用“设为当前使用的 AI”切换当前 AI。不再固定展示 Hugging Face 端点或各平台 Token 字段；Roboflow Universe 需要手动添加其 API Key 才能搜索。已保存的 Key 不回显，输入框留空表示保持不变。
+- **没有 AI Key 时**：仍用内置词典翻译常见中文目标并搜索公开来源，卡片仍有中文标题、中文摘要和架构标识；但标题通常是“鱼类目标检测模型”这类通用名称，无法像 AI 一样从英文 README 生成“新鲜罗非鱼检测”这样的具体中文名称和简介。
+- **下载与进度**：卡片右下角“下载”会创建后台下载任务；下载中显示真实百分比、已下载字节 / 总大小和进度条，按钮文字同步显示“下载中 17%”等；Kaggle 包会显示“正在解压…”。服务器没有提供总大小时显示不确定进度动画。下载完成后显示保存路径，Ultralytics 兼容的 `.pt` 会多出“载入预标”按钮；非 Ultralytics 格式会标明需要转换。下载路径可自定义。
 - **处理范围**：`仅未标注`只处理未标注图片；`未标注 + 已有草稿`会覆盖旧草稿但不碰已确认/无目标；`全部图片（含已确认、无目标）`会把所有图片的标注和确认状态都替换为所选模型的草稿。最后一种范围会触发二次确认，并在任务开始前把当前全部标注备份到 `studio_data/projects/<项目>/backups/before_predict_all_*.json`。任务开始后手动改过或确认过的图片会被跳过。
 - **仅未标注**：跳过已有草稿，适合第一轮全量预标。
 - **未标注 + 已有草稿**：用新模型重新预测并覆盖旧草稿，不碰已确认/无目标图片。
