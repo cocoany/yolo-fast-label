@@ -567,7 +567,7 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
     if not weights.exists():
         raise JobError("模型权重文件不存在，请重新训练")
     scope = payload.get("scope", "unlabeled")
-    if scope not in ("unlabeled", "unconfirmed", "all"):
+    if scope not in ("unlabeled", "unconfirmed", "all", "stack"):
         raise JobError("未知的预标范围")
     conf = float(payload.get("conf", 0.25))
     review_threshold = float(payload.get("review_threshold", 0.55))
@@ -584,6 +584,18 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
     if not class_keys:
         raise JobError("模型缺少类别信息")
     allowed_keys = {c["key"] for c in store.list_classes(project_id)}
+    stack_classes: List[str] = []
+    stack_class_set: set = set()
+    is_stack = scope == "stack"
+    if is_stack:
+        stack_classes = list(dict.fromkeys(str(key) for key in (payload.get("stack_classes") or []) if key))
+        if not stack_classes:
+            raise JobError("叠加预标至少需要勾选一个模型类别")
+        stack_class_set = set(stack_classes)
+        if not stack_class_set.issubset(set(class_keys)):
+            raise JobError("勾选的叠加类别不属于当前模型")
+        if not stack_class_set.issubset(allowed_keys):
+            raise JobError("勾选的叠加类别不在当前项目中，请先在标注工作台补齐类别")
     overwrite_all = scope == "all"
     backup_file = None
     if overwrite_all:
@@ -629,6 +641,8 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
                     continue
                 if key not in allowed_keys:
                     continue
+                if is_stack and key not in stack_class_set:
+                    continue
                 boxes.append(
                     {
                         "class_id": key,
@@ -641,6 +655,38 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
                     }
                 )
         boxes.sort(key=lambda item: -float(item.get("score") or 0))
+        if is_stack:
+            merged = store.save_stacked_prediction(
+                project_id,
+                row["id"],
+                boxes,
+                stack_classes,
+                model_meta["id"],
+                started_at,
+                review_threshold,
+            )
+            if not merged["saved"]:
+                processed += 1
+                if index % 4 == 0 or processed == len(targets):
+                    store.update_job(
+                        job_id,
+                        progress=0.01 + 0.98 * processed / len(targets),
+                        message="叠加预标中 · %d / %d · 跳过已被人修改的图片" % (processed, len(targets)),
+                    )
+                continue
+            processed += 1
+            total_boxes += int(merged.get("model_boxes") or 0)
+            if merged.get("count"):
+                with_boxes += 1
+            else:
+                empty += 1
+            if index % 4 == 0 or processed == len(targets):
+                store.update_job(
+                    job_id,
+                    progress=0.01 + 0.98 * processed / len(targets),
+                    message="叠加预标中 · %d / %d · 有框 %d，空结果 %d" % (processed, len(targets), with_boxes, empty),
+                )
+            continue
         if not boxes:
             flag = "empty"
             empty += 1
@@ -678,7 +724,8 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
                 progress=0.01 + 0.98 * processed / len(targets),
                 message="预标中 · %d / %d · 有框 %d，空结果 %d" % (processed, len(targets), with_boxes, empty),
             )
-    message = "预标完成 · %d 张草稿（%d 张有框，%d 张空结果），等待复查或批量接受" % (
+    message = "%s · %d 张草稿（%d 张有框，%d 张空结果），等待复查或批量接受" % (
+        "叠加预标完成" if is_stack else "预标完成",
         processed,
         with_boxes,
         empty,
@@ -693,6 +740,7 @@ def _predict_job(job_id: str, project_id: str, payload: Dict[str, Any]) -> Dict[
         "boxes": total_boxes,
         "model_id": model_meta["id"],
         "scope": scope,
+        "stack_classes": stack_classes,
         "backup_file": backup_file,
     }
 

@@ -460,6 +460,15 @@ select.input { padding-right: 24px; }
 .radio-row:has(input:checked) { border-color: #abcdbd; background: var(--green-soft); }
 .radio-row.danger strong { color: var(--red); }
 .radio-row.danger:has(input:checked) { border-color: #e3bfb7; background: var(--red-soft); }
+.stack-class-box { margin-top: 9px; padding: 10px 11px; border: 1px solid #c6dfd1; border-radius: 10px; background: #f3faf6; }
+.stack-class-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.stack-class-head strong { color: #245a43; font-size: 11px; line-height: 1.5; }
+.stack-class-head span { color: var(--faint); font-size: 9.5px; line-height: 1.5; }
+.stack-class-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 180px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.stack-class-option { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid #c6dfd1; border-radius: 7px; background: #fff; color: #3d5a4b; font-size: 10.5px; line-height: 1.4; cursor: pointer; }
+.stack-class-option input { width: 13px; height: 13px; margin: 0; accent-color: var(--green); cursor: pointer; }
+.stack-class-option:has(input:checked) { border-color: #9dc9b3; background: #e9f6ef; color: var(--green); font-weight: 700; }
+.stack-class-box small { display: block; margin-top: 7px; color: var(--faint); font-size: 9.5px; line-height: 1.55; }
 .process-line { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: center; margin-top: 15px; }
 .process-node { padding: 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--panel-soft); }
 .process-node b { display: block; font-family: var(--mono); font-size: 17px; letter-spacing: -.04em; }
@@ -1063,8 +1072,8 @@ body.immersive-active { overflow: hidden; }
 .model-search-settings-card .modal-actions { margin-top: 0; }
 .model-search-settings-card .modal-fields { gap: 10px; }
 .predict-workbench { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(360px, .88fr); gap: 18px; align-items: start; }
-.predict-left { min-width: 0; }
-.predict-left-col { grid-template-columns: 1fr; }
+.predict-left { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.predict-left-col { grid-template-columns: minmax(0, 1fr); }
 .model-search-panel {
   position: sticky;
   top: 16px;

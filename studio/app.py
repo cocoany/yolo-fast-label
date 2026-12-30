@@ -149,6 +149,7 @@ class PredictIn(BaseModel):
     conf: float = 0.25
     review_threshold: float = 0.55
     limit: int = 0
+    stack_classes: Optional[List[str]] = None
 
 
 class ImportPathIn(BaseModel):
@@ -1034,10 +1035,21 @@ def preview_file(project_id: str, filename: str) -> FileResponse:
 @app.post("/api/projects/{project_id}/predict")
 def predict(project_id: str, payload: PredictIn) -> Dict[str, Any]:
     require_project(project_id)
-    if not store.get_any_model(project_id, payload.model_id):
+    model_meta = store.get_any_model(project_id, payload.model_id)
+    if not model_meta:
         raise HTTPException(status_code=400, detail="请选择一个项目模型或已载入的自定义模型")
-    if payload.scope not in ("unlabeled", "unconfirmed", "all"):
+    if payload.scope not in ("unlabeled", "unconfirmed", "all", "stack"):
         raise HTTPException(status_code=400, detail="未知的预标范围")
+    if payload.scope == "stack":
+        selected = list(dict.fromkeys(str(key) for key in (payload.stack_classes or []) if key))
+        model_keys = {str(key) for key in (model_meta.get("classes") or [])}
+        project_keys = {c["key"] for c in store.list_classes(project_id)}
+        if not selected:
+            raise HTTPException(status_code=400, detail="叠加预标至少需要勾选一个模型类别")
+        if not set(selected).issubset(model_keys):
+            raise HTTPException(status_code=400, detail="勾选的叠加类别不属于当前模型")
+        if not set(selected).issubset(project_keys):
+            raise HTTPException(status_code=400, detail="勾选的叠加类别不在当前项目中，请先在标注工作台补齐类别")
     if not 0.01 <= payload.conf <= 0.95:
         raise HTTPException(status_code=400, detail="预标置信度需在 0.01 到 0.95 之间")
     if not 0.01 <= payload.review_threshold <= 0.95:

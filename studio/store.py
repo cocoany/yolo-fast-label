@@ -559,6 +559,8 @@ def list_all_images_for_job(project_id: str, scope: str, limit: Optional[int] = 
         clause = "project_id = ? AND status IN ('unlabeled', 'draft')"
     elif scope == "all":
         clause = "project_id = ?"
+    elif scope == "stack":
+        clause = "project_id = ? AND status = 'draft'"
     else:
         raise ValueError("未知的预标范围")
     args: List[Any] = [project_id]
@@ -913,6 +915,94 @@ def save_prediction(
             ),
         )
     return cursor.rowcount > 0
+
+
+def save_stacked_prediction(
+    project_id: str,
+    image_id: str,
+    new_boxes: List[Dict[str, Any]],
+    selected_classes: List[str],
+    model_id: str,
+    started_at: str,
+    review_threshold: float,
+) -> Dict[str, Any]:
+    """Merge a new model's predictions into an existing draft.
+
+    Only untouched model boxes whose class is in ``selected_classes`` are
+    replaced. Boxes of other classes and manually edited boxes are preserved.
+    Confirmed / negative images and images edited after the job started are
+    never touched.
+    """
+    selected = {str(key) for key in (selected_classes or []) if key}
+    with db() as conn:
+        row = conn.execute(
+            "SELECT * FROM images WHERE project_id = ? AND id = ?", (project_id, image_id)
+        ).fetchone()
+        if not row:
+            return {"saved": False, "count": 0, "model_boxes": 0, "manual_preserved": False}
+        existing = dict(row)
+        if existing.get("status") != "draft" or str(existing.get("updated_at") or "") > str(started_at or ""):
+            return {"saved": False, "count": 0, "model_boxes": 0, "manual_preserved": False}
+        try:
+            existing_boxes = json.loads(existing.get("boxes") or "[]")
+        except (TypeError, ValueError):
+            existing_boxes = []
+        if not isinstance(existing_boxes, list):
+            existing_boxes = []
+        kept: List[Dict[str, Any]] = []
+        manual_preserved = False
+        for box in existing_boxes:
+            if not isinstance(box, dict):
+                continue
+            is_model_box = box.get("source") == "model" or (box.get("source") is None and box.get("score") is not None)
+            if is_model_box and str(box.get("class_id") or "") in selected:
+                continue
+            if not is_model_box:
+                manual_preserved = True
+            kept.append(box)
+        final_boxes = kept + [dict(box) for box in (new_boxes or [])]
+
+        def sort_key(box: Dict[str, Any]) -> float:
+            score = box.get("score")
+            return -float(score) if isinstance(score, (int, float)) else 0.0
+
+        final_boxes.sort(key=sort_key)
+        if not final_boxes:
+            review_flag = "empty"
+        elif any(box.get("score") is None for box in final_boxes):
+            review_flag = "manual"
+        elif any(float(box.get("score") or 0) < float(review_threshold) for box in final_boxes):
+            review_flag = "low_conf"
+        else:
+            review_flag = "high"
+        serialized = json.dumps(final_boxes, ensure_ascii=False, separators=(",", ":"))
+        updated = now_iso()
+        cursor = conn.execute(
+            """
+            UPDATE images SET boxes = ?, box_count = ?, min_score = ?, status = 'draft',
+                source = ?, review_flag = ?, model_id = ?, updated_at = ?
+            WHERE project_id = ? AND id = ? AND status = 'draft' AND updated_at <= ?
+            """,
+            (
+                serialized,
+                len(final_boxes),
+                _min_score(final_boxes),
+                "model" if not manual_preserved else (existing.get("source") or "manual"),
+                review_flag,
+                model_id,
+                updated,
+                project_id,
+                image_id,
+                started_at,
+            ),
+        )
+    return {
+        "saved": cursor.rowcount > 0,
+        "count": len(final_boxes),
+        "model_boxes": len(new_boxes or []),
+        "manual_preserved": manual_preserved,
+        "review_flag": review_flag,
+    }
 
 
 # ---------------------------------------------------------------------------

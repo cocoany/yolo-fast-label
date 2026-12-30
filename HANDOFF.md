@@ -1,6 +1,6 @@
 # 交接文档 · 标循环 / Label Loop
 
-版本：**v0.13.3**
+版本：**v0.14.0**
 
 仓库：<https://github.com/cocoany/yolo-fast-label>
 
@@ -116,6 +116,8 @@ python -m venv .venv
 - 数据划分在首次训练时固定并复用；新增确认图片沿用已有划分。
 - 训练、导入、预标共享一个单线程任务队列，避免争用 GPU / 显存。
 - 预标结果全部写入草稿；`全部图片` 是显式覆盖操作，开始时先备份当前全部标注。
+- **多模型叠加预标（v0.14.0）**：`POST /predict` 支持 `scope="stack"` 和 `stack_classes`（当前模型类别 key 列表）。只处理 `status='draft'` 的已有草稿；`store.list_all_images_for_job("stack")` 对应该范围。正常预标模型仍用 `save_prediction` 整图写草稿；叠加使用新增的 `store.save_stacked_prediction`：在同一事务里读取草稿，仅移除勾选类别中 `source="model"` 的旧模型框，保留其他类别和所有非模型框（手动框 / 手动修改框），追加新模型框，按分数重排并返回最终框数。`_predict_job` 只把 `key in stack_class_set` 的预测框交给合并函数；不写入未勾选类别。合并后 `review_flag` 按最终框重算：空框 `empty`、含手动框 `manual`、有低于 `review_threshold` 的模型框 `low_conf`、否则 `high`。`updated_at <= started_at` 与 `status='draft'` 是原子保护条件，已确认 / 无目标 / 任务开始后被人改过的图片不会被修改。空结果只移除选中类别的旧模型框，不会把其他类别框清空，也不会把已确认图片改成草稿。API 在入队前验证 `stack_classes` 非空、属于当前模型且属于项目类别；任务内再次验证。
+- **叠加 UI**：批量预标的处理范围新增“叠加到已有草稿（推荐多模型分工）”；选中时显示当前模型全部类别复选框（默认全选，`predStackClass`）和“叠加时只写入这些类别”说明。试跑按钮变为“叠加试跑 20 张”，全量按钮变为“叠加预标全部草稿 →”，目标数按 `stats.draft` 计算；全量会二次确认说明保留其他类别 / 手动框并只替换选中类别模型框。类别过多时 `.stack-class-grid` 最高约 180px 并内部滚动；`.predict-left` / `.predict-left-col` 使用 `minmax(0,1fr)` 防止大量类别复选项把左栏撑宽覆盖模型搜索面板。
 - 自定义模型加载只接受目标检测 `.pt`（Ultralytics 兼容）。对于无法从元数据识别基础架构的模型，要求人工选择基础架构；模型类别按名称映射到当前项目并自动补齐缺失类别。
 
 ### 导出
@@ -184,6 +186,7 @@ python -m venv .venv
 - **v0.13.3 页面标题 / 简介来源**：隔离目录真实公开搜索“鱼”（无 AI）返回 27 张卡片，`source_title` 有 26 个不同值；Hugging Face 首卡标题为模型卡 H1 `lambari-fish-counting-yolo26s-640-v1`、另一个 HF 卡片标题为 README H1 `Yolo11n Fish Detector | Grayscale`；Ultralytics 罗非鱼卡片标题为数据集页 H1 `Freshness Detection of Nile Tilapia.v11 freshness detection of nile tilapia.yolo26`、`url` 指向 `/joe-mar-closa/datasets/freshness-detection-of-nile-tilapiav11-freshness-detection-of-nile-tilapiayolo26`；`tb-freshness` 卡片标题为 `Tilapia-Bangus Fresh`、来源指向其 `/datasets/tilapia-bangus-fresh`；`boat` 数据集卡片简介为“用于船只检测”，海洋塑料卡片为“用于海洋塑料垃圾检测”，不再把无关来源写成鱼类检测。实际搜索耗时约 8.1 秒（含 Platform 详情和页面抓取）。
 - **v0.13.3 AI 别名与简介**：用本地 mock OpenAI 接口（当前测试 AI）在隔离 UI 搜索“鱼”返回 23 张卡片，22 个不同 `source_title`；所有 `h3` 与 `source_title` 一致，所有 `title_zh` 作为绿色“AI 中文名 · …”副标题显示，`original_title` 为小字原名，`p.model-summary` 与 `summary` 一致。Platform 卡片主标题为数据集页 H1，AI 别名为“新鲜罗非鱼检测”，来源链接指向数据集页；UI 中 `article:nth-child(9) > p` 也显示 AI 生成的中文简介而非旧模板。页面无 JS 异常。
 - **v0.13.2 无 AI 简介补全**：正式服务当前未配置 AI Key，实测搜索“鱼”时首卡（Hugging Face `berkimren/lambari-fish-counting-yolo26s-640-v1`）的 `summary` 从“目标检测模型：基于 YOLO26s 架构 · 热度 · 许可 · 作者”升级为：“这是一款面向水产养殖场景的鱼类检测与计数模型，基于 YOLO26s 架构。训练信息：基于 COCO 预训练权重，输入尺寸为 640 像素，训练约 100 轮。模型说明中的训练数据包含 776 帧、5,649 个标注框。模型列出 1 个类别。说明中记录的指标为 mAP50 99.3%、mAP50-95 88.5%。可直接载入工具用于批量预标，也可作为后续微调的起点。” 同时验证 Platform 罗非鱼新鲜度模型的回退简介包含“罗非鱼检测与新鲜度识别”“YOLO26n”“4 个类别”“mAP50 99.0% / mAP50-95 75.0%”；单元测试确认已经由 AI 生成的 `summary` 不会被回退逻辑覆盖。正式项目数据未改动。
+- **v0.14.0 多模型叠加**：隔离目录的 `store.save_stacked_prediction` 单元测试验证：只替换选中类别的 `source="model"` 旧框，其他类别模型框、手动修改框（无 source/score）和手动框保留；空结果只移除选中类别旧模型框；任务开始后被修改或已确认图片拒绝写入。隔离 UI 实测：在演示项目用第一个模型（车辆/行人）对 20 张图片生成草稿，再加载 80 类 `yolov8n` 作为第二个模型，选择“叠加到已有草稿”，只勾选 COCO 的 person / bicycle / car / motorcycle / bus / truck 六类后执行“叠加预标全部草稿”。界面显示目标 20 张（仅草稿）、类别复选框默认全选并可只勾选指定类、确认弹窗说明保留其他类别 / 手动框、最近任务显示“叠加预标完成 · 20 张草稿（20 张有框，0 张空结果）”；作业结果 `processed=20`、`stack_classes` 六类正确。作业前 20 张草稿共有 44 个框，作业新增 32 个框；逐框比对确认基线 44 个框全部保留，新增框只属于选中的六类，实际新增类别为 truck 18、person 10、bus 4；未勾选的 COCO 类别没有被写入。作业后项目仍为 20 草稿 / 25 已确认 / 3 无目标，已确认和无目标图片数量未变，任务前无备份（非 all 范围）。API 验证空类别、非本模型类别、未知 scope 都返回 HTTP 400；UI 80 类选项过多时网格内部滚动，左栏使用 `minmax(0,1fr)` 后不再覆盖右侧搜索面板。正式项目数据未改动。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
 还没有自动化测试套件。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。
@@ -202,6 +205,7 @@ python -m venv .venv
 10. **安全**：模型搜索结果缓存 ID 和下载任务 ID 只在单进程内存内；若将来部署多 worker，需改为共享存储。不要暴露服务到不可信网络；当前没有用户认证。
 11. **文档同步**：内置教程、`docs/OPERATION_GUIDE.md` 与 README 可能随迭代产生措辞差异；以界面内置教程为主要用户入口。
 12. **网页标题 / 简介解析**：Hugging Face 与 Ultralytics 的标题依赖其模型页 / 数据集页 HTML 结构（`model-card-content h1`、页面 `h1`、`p.leading-relaxed` / meta description）。站点改版时解析可能回退到仓库名、项目名或模型详情事实；搜索会额外请求这些页面，耗时可能增加到约 8–10 秒。
+13. **叠加范围边界**：当前“叠加到已有草稿”只处理 `draft` 图片，不会直接给已确认 / 无目标图片补框。叠加只替换选中类别中未被人工编辑的模型框；手动框或手动修改过的框会保留，因此同一类别可能同时出现手动框和新模型框，仍需在复查时检查。模型没有检出某个选中类别时只移除该类别旧的模型框，不会删除其他类别或手动框。
 
 ## 8. Git 与发布流程
 

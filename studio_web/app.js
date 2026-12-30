@@ -4841,6 +4841,11 @@ function predictViewHtml() {
   } else if (selected) {
     modelInfoLine = `训练：${selected.config?.augment_label || ""} · ${selected.config?.epochs || "—"} 轮 · ${selected.config?.base_label || ""}${state.project?.is_demo ? " · 演示模型使用较低默认阈值 0.01" : ""}`;
   }
+  const stackClassKeys = Array.isArray(selected?.classes) ? selected.classes : [];
+  const stackClassNames = Array.isArray(selected?.class_names) ? selected.class_names : [];
+  const stackClassOptionsHtml = stackClassKeys.length
+    ? stackClassKeys.map((key, index) => `<label class="stack-class-option"><input type="checkbox" name="predStackClass" value="${esc(key)}" checked><span>${esc(stackClassNames[index] || key)}</span></label>`).join("")
+    : `<div class="hint">当前模型没有可用的类别信息，无法叠加。</div>`;
   if (!models.length) {
     return `<div class="stack">
       <div class="page-lead"><p>还没有可用的预标模型。可以先在右侧搜索公开的 YOLO 模型并下载，也可以训练第一轮模型或载入本机自定义 .pt。</p></div>
@@ -4854,7 +4859,7 @@ function predictViewHtml() {
     </div>`;
   }
   return `<div class="stack">
-    <div class="page-lead"><p>选择一个模型，让它先为图片画框。预标结果一律是草稿；“仅未标注”和“未标注 + 草稿”范围不会覆盖已确认内容，选择“全部图片”时会先自动备份当前标注，再用模型草稿覆盖所有状态。</p></div>
+    <div class="page-lead"><p>选择一个模型，让它先为图片画框。预标结果一律是草稿；“仅未标注”和“未标注 + 草稿”范围不会覆盖已确认内容，选择“全部图片”时会先自动备份当前标注，再用模型草稿覆盖所有状态。需要多模型分工时，先用一个模型生成草稿，再切换模型并选择“叠加到已有草稿”，只补充勾选的类别。</p></div>
     <div class="predict-workbench">
     <div class="stack predict-left">
     <div class="two-col predict-left-col">
@@ -4873,7 +4878,13 @@ function predictViewHtml() {
             <div class="scope-options">
               <label class="radio-row"><input type="radio" name="predScope" value="unlabeled" checked><span><strong>仅未标注图片</strong><span>跳过已有草稿，不重复处理。适合第一次全量预标。</span></span></label>
               <label class="radio-row"><input type="radio" name="predScope" value="unconfirmed"><span><strong>未标注 + 已有草稿（重新预测）</strong><span>会用新模型覆盖旧草稿；已确认内容不会被碰。</span></span></label>
+              <label class="radio-row"><input type="radio" name="predScope" value="stack"><span><strong>叠加到已有草稿（推荐多模型分工）</strong><span>只用新模型补充勾选类别的框；草稿里其他类别和手动修改的框保留，已确认 / 无目标图片不碰。适合先用一个模型标头盔，再用另一个模型叠加反光背心。</span></span></label>
               <label class="radio-row danger"><input type="radio" name="predScope" value="all"><span><strong>全部图片（含已确认、无目标）</strong><span>重新推理全部图片并统一写成模型草稿；已确认和无目标标注也会被替换。执行前会自动把当前标注备份到项目 backups 目录，请谨慎选择。</span></span></label>
+            </div>
+            <div class="stack-class-box hidden" id="predStackClassBox">
+              <div class="stack-class-head"><strong>叠加时只写入这些类别</strong><span>默认全选；可只勾选反光背心等目标类别，避免覆盖其他类别。</span></div>
+              <div class="stack-class-grid">${stackClassOptionsHtml}</div>
+              <small>勾选类别的旧“模型框”会被新模型结果替换；未勾选类别、手动修改过的框和手动框都会保留。新模型没有检出某个类别时，只会移除该类别旧的模型框。</small>
             </div>
           </div>
           <div class="field"><label for="predConf">低置信过滤</label><input class="input" id="predConf" type="number" min="0.01" max="0.95" step="0.01" value="${state.project?.is_demo ? "0.01" : "0.25"}"><small>低于此值的框不生成草稿。演示模型置信度偏低，默认 0.01。</small></div>
@@ -4903,6 +4914,7 @@ function predictViewHtml() {
         <div class="note-box" style="margin-top:15px"><strong>建议节奏</strong><br>第一轮训练后，试跑 20 张并检查有框、空结果和低置信三类样本。确认模型可用，再做全量预标。高置信草稿仍需你主动点击“批量接受”，系统不会自动把它们当成标准答案。</div>
         <div class="check-list">
           <div class="check-item"><span class="check-icon">✓</span><span>“仅未标注”和“未标注 + 草稿”不会覆盖已确认/无目标；选择“全部”时会先备份，再将所有图片写成草稿。</span></div>
+          <div class="check-item"><span class="check-icon">✓</span><span>“叠加到已有草稿”只处理当前草稿图片，只替换勾选类别的旧模型框；其他类别、手动框和已确认内容保留。</span></div>
           <div class="check-item"><span class="check-icon">✓</span><span>空结果会标记为“空结果草稿”，不会直接当负样本。</span></div>
           <div class="check-item warn"><span class="check-icon">△</span><span>修改过任意一个框后，该框不再保留旧模型置信度，不能参与批量接受。</span></div>
         </div>
@@ -4923,23 +4935,30 @@ function renderPredictCounts() {
   const remaining = state.stats.unlabeled || 0;
   const unconfirmed = remaining + (state.stats.draft || 0);
   const total = state.stats.total || 0;
-  const count = scope === "all" ? total : scope === "unlabeled" ? remaining : unconfirmed;
+  const draft = state.stats.draft || 0;
+  const count = scope === "all" ? total : scope === "unlabeled" ? remaining : scope === "stack" ? draft : unconfirmed;
   const target = $("predTargetCount");
   const hint = $("predTargetHint");
   if (target) target.textContent = String(count);
   if (hint) {
     hint.textContent =
       scope === "all"
-        ? `全部 ${total} 张 · 含已确认 ${state.stats.confirmed || 0}、无目标 ${state.stats.negative || 0}、草稿 ${state.stats.draft || 0}`
+        ? `全部 ${total} 张 · 含已确认 ${state.stats.confirmed || 0}、无目标 ${state.stats.negative || 0}、草稿 ${draft}`
         : scope === "unlabeled"
           ? `仅未标注 · 全量未确认 ${unconfirmed} 张`
-          : `未标注 + 草稿 · 其中未标注 ${remaining} 张`;
+          : scope === "stack"
+            ? `仅叠加已有草稿 ${draft} 张 · 已确认 ${state.stats.confirmed || 0}、无目标 ${state.stats.negative || 0} 保持不变`
+            : `未标注 + 草稿 · 其中未标注 ${remaining} 张`;
   }
+  const stackBox = $("predStackClassBox");
+  if (stackBox) stackBox.classList.toggle("hidden", scope !== "stack");
   document.querySelectorAll('[data-action="predict-trial"], [data-action="predict-all"]').forEach((button) => {
     button.disabled = count <= 0;
   });
+  const trialButton = document.querySelector('[data-action="predict-trial"]');
+  if (trialButton) trialButton.textContent = scope === "stack" ? "叠加试跑 20 张" : "试跑 20 张";
   const allButton = document.querySelector('[data-action="predict-all"]');
-  if (allButton) allButton.textContent = scope === "all" ? "覆盖全部图片 →" : "按当前范围预标全部 →";
+  if (allButton) allButton.textContent = scope === "all" ? "覆盖全部图片 →" : scope === "stack" ? "叠加预标全部草稿 →" : "按当前范围预标全部 →";
 }
 
 async function openPredictView() {
@@ -4982,6 +5001,15 @@ async function startPredictFlow(limit) {
     showToast(`复查阈值需在 ${minReview} 到 0.95 之间`, "error");
     return;
   }
+  const isStack = scope === "stack";
+  let stackClasses = [];
+  if (isStack) {
+    stackClasses = Array.from(document.querySelectorAll('input[name="predStackClass"]:checked')).map((input) => input.value);
+    if (!stackClasses.length) {
+      showToast("叠加预标至少需要勾选一个模型类别", "error");
+      return;
+    }
+  }
   if (scope === "all") {
     const total = state.stats.total || 0;
     const affected = limit > 0 ? Math.min(limit, total) : total;
@@ -4990,6 +5018,15 @@ async function startPredictFlow(limit) {
       text: "“全部图片”包含已确认和已确认无目标。执行后，这些图片的标注和确认状态都会被所选模型的预测结果替换为草稿，空结果也会覆盖原标注。\n\n任务开始前，系统会自动把当前全部标注备份到项目目录的 backups 文件夹。任务执行期间你手动修改或确认过的图片会被跳过，不会被覆盖。",
       okLabel: limit > 0 ? "试跑并覆盖" : "我已了解，覆盖全部",
       tone: "danger",
+    });
+    if (!ok) return;
+  } else if (isStack && limit === 0) {
+    const count = state.stats.draft || 0;
+    const selectedNames = Array.from(document.querySelectorAll('input[name="predStackClass"]:checked')).map((input) => input.closest("label")?.innerText?.trim() || input.value);
+    const ok = await confirmDialog({
+      title: `叠加预标到全部 ${count} 张已有草稿？`,
+      text: `只会处理当前草稿图片；未标注、已确认、无目标图片都不会变化。\n\n勾选类别：${selectedNames.join("、")}。新模型只替换这些类别的旧模型框并追加新框；草稿里其他类别的框、手动修改的框和手动框全部保留。新模型对这些类别没有检出时，只移除这些类别旧的模型框。`,
+      okLabel: "开始叠加预标",
     });
     if (!ok) return;
   } else if (limit === 0) {
@@ -5010,11 +5047,12 @@ async function startPredictFlow(limit) {
         conf,
         review_threshold: review,
         limit: limit || 0,
+        stack_classes: isStack ? stackClasses : undefined,
       },
     });
     state.jobSeen[res.job_id] = "queued";
     state.predictModelId = modelId;
-    showToast(limit ? "试跑任务已加入队列" : "预标任务已加入队列", "success");
+    showToast(isStack ? (limit ? "叠加试跑任务已加入队列" : "叠加预标任务已加入队列") : (limit ? "试跑任务已加入队列" : "预标任务已加入队列"), "success");
     nudgePoll();
   } catch (error) {
     showToast(error.message, "error");
@@ -5737,15 +5775,16 @@ function tutorialHtml() {
       <ul class="guide-list">
         <li><b>使用模型：</b>选择任意一轮训练好的模型。默认选中最近一次训练结果。</li>
         <li><b>自定义模型：</b>点击模型下拉框右侧的“自定义模型”按钮，在系统文件选择窗口中选择本机 .pt 检测权重。系统会先尝试从权重元数据中自动识别它基于 YOLO26n / YOLO11n / YOLOv8n 等哪个基础架构；如果能识别会直接显示并可以载入；如果识别不了，会弹出一个“基础架构”下拉框让你选择。模型类别按名称匹配，项目缺少的类别会自动创建。自定义模型只用于批量预标，不会出现在训练页的续训列表里。</li>
-        <li><b>找开源模型：</b>右侧“找开源 YOLO 模型”搜索栏会同时查询 Ultralytics Platform、Hugging Face、Roboflow Universe、ModelScope、Kaggle Models、GitHub，以及 MMYOLO、PaddleDetection、ONNX Model Zoo、NVIDIA TAO 等基础模型库。例如输入“鱼类”，会先扩展中文关键词再并行搜索，卡片按相关度排序，写明来源、任务、可用性、类别、下载格式和来源链接。</li>
+        <li><b>找开源模型：</b>右侧“找开源 YOLO 模型”搜索栏会同时查询 Ultralytics Platform、Hugging Face、Roboflow Universe、ModelScope、Kaggle Models、GitHub，以及 MMYOLO、PaddleDetection、ONNX Model Zoo、NVIDIA TAO。示例输入“鱼”会先翻译成英文并扩展相关词，再读取网页详情，卡片按相关度排序。标题保留来源网页原名（Hugging Face 模型卡 H1、Ultralytics 数据集页 H1 等）；配置 AI 后会在原名下方显示“AI 中文名”，并用中文概括网页简介。</li>
         <li><b>下载与载入：</b>在“模型下载到”设置本机绝对路径（留空使用默认目录）；点击卡片右下角“下载”会把权重保存到该路径。若下载的是 Ultralytics 兼容的目标检测 .pt，下载完成后会多出“载入预标”按钮，可直接打开自定义模型确认窗口；其他格式会标明需要转换。</li>
-        <li><b>API Key 与爬虫：</b>面板右上角“API / AI 设置”可配置 OpenAI 兼容的 AI API Key（默认接口指向 DeepSeek，可改地址和模型）、Hugging Face Token/端点、Roboflow、ModelScope、GitHub Token 以及 Kaggle 凭据。公开 API 可用时不填 Key 也能搜索；Roboflow 搜索需要 Key；公开页面来源会用 HTTP 爬虫解析。AI Key 只用于扩展检索词、中文标题/摘要和相关度重排，未配置 AI 时仍会使用内置词典和规则排序。Key 只保存在后端本机的 <code>studio_data/model_search_config.json</code>，不会回传到浏览器。</li>
-        <li><b>处理范围：</b>“仅未标注”跳过已有草稿，适合第一次预标；“未标注 + 已有草稿”会用新模型重新预测并覆盖旧草稿，但不会覆盖已确认或无目标图片；“全部图片（含已确认、无目标）”会把所有图片的标注与确认状态替换为模型草稿。选择“全部”会要求二次确认，并在任务开始前自动把当前全部标注备份到项目目录的 <code>backups</code> 文件夹；执行期间手动修改或确认过的图片会被跳过。</li>
+        <li><b>API Key 与爬虫：</b>面板右上角“API / AI 设置”固定只显示默认 DeepSeek 的 API 地址、模型名和 Key；其他 OpenAI 兼容 AI 接口以及 Hugging Face、Roboflow、ModelScope、GitHub、Kaggle 平台凭据通过“添加”按钮手动添加，不再固定显示或预填。公开 API 可用时不填 Key 也能搜索；Roboflow 搜索需要手动添加其 API Key。AI Key 用于把目标翻译成英文、扩展检索词、生成中文别名/简介和重排相关度；未配置时使用内置词典和规则。Key 只保存在后端本机 <code>studio_data/model_search_config.json</code>，不会回传到浏览器，也不会写入日志。</li>
+        <li><b>处理范围：</b>“仅未标注”跳过已有草稿，适合第一次预标；“未标注 + 已有草稿”会用新模型重新预测并覆盖旧草稿，但不会覆盖已确认或无目标图片；“叠加到已有草稿”只处理已有草稿图片，配合类别勾选把第二个模型补充到已有草稿中；“全部图片（含已确认、无目标）”会把所有图片的标注与确认状态替换为模型草稿。选择“全部”会要求二次确认，并在任务开始前自动把当前全部标注备份到项目目录的 <code>backups</code> 文件夹；执行期间手动修改或确认过的图片会被跳过。</li>
+        <li><b>多模型叠加：</b>先用一个模型预标（例如头盔），再把“使用模型”切换成第二个模型（例如反光背心），处理范围选择“叠加到已有草稿”，在“叠加时只写入这些类别”里只勾选第二个模型负责的类别。新模型只替换这些类别的旧模型框，其他类别框、手动修改过的框和手动框都会保留；已确认、无目标图片不会进入叠加范围。</li>
         <li><b>低置信过滤：</b>低于该值的框不会生成草稿。模型质量一般时可先调低，再在复查时筛选，不要一开始就把阈值调高到看不见框。</li>
         <li><b>草稿复查阈值：</b>任一框低于该值的草稿会被标成“低置信草稿”，在复查队列中优先出现。</li>
         <li><b>先试跑：</b>建议先点“试跑 20 张”检查框是否合理、阈值是否合适，再执行全量预标。</li>
       </ul>
-      <div class="guide-callout"><strong>安全规则：</strong>预标结果全部是草稿，系统不会自动接受它们。“仅未标注”和“未标注 + 草稿”不会覆盖已确认/无目标；“全部”是显式的覆盖操作，开始前会备份当前标注。任务开始后被人改过或确认过的图片不会在本轮预标中被覆盖；模型没有检出目标的空结果会被标成“空结果草稿”，不会被当作负样本直接训练。<br><br>开源模型的使用受各自许可证约束（例如官方 YOLO 权重通常使用 AGPL-3.0）；下载前请查看来源页面的许可证和用途限制。</div>`),
+      <div class="guide-callout"><strong>安全规则：</strong>预标结果全部是草稿，系统不会自动接受它们。“仅未标注”和“未标注 + 草稿”不会覆盖已确认/无目标；“叠加到已有草稿”只处理草稿，只替换勾选类别的模型框，保留其他类别和手动框；“全部”是显式的覆盖操作，开始前会备份当前标注。任务开始后被人改过或确认过的图片不会在本轮预标中被覆盖；模型没有检出目标的空结果会被标成“空结果草稿”，不会被当作负样本直接训练。<br><br>开源模型的使用受各自许可证约束（例如官方 YOLO 权重通常使用 AGPL-3.0）；下载前请查看来源页面的许可证和用途限制。</div>`),
     guideSectionHtml("review", "复查队列", "REVIEW", `
       <p>复查队列只显示草稿，并优先排列空结果和低置信草稿。高置信不等于一定正确，仍建议抽查。</p>
       <ul class="guide-list">
@@ -5807,7 +5846,7 @@ function tutorialHtml() {
         <p class="guide-side-note">本教程会随界面一起更新，不需要联网。</p>
       </aside>
       <section class="guide-main">
-        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.13.3</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
+        <header class="guide-head"><div><p class="eyebrow">COMPLETE USER GUIDE · v0.14.0</p><h2>整套系统操作教程</h2></div><button type="button" class="guide-close" data-guide-close aria-label="关闭教程">×</button></header>
         <div class="guide-content" id="guideContent">${sections.join("")}</div>
       </section>
     </div>

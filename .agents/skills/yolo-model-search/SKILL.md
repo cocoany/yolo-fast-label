@@ -9,7 +9,7 @@ description: "在本地 YOLO 标注工具中搜索、比较并下载公开 YOLO 
 
 ## 前置条件
 
-- 本地标注工具需要 v0.13.3 或更高版本，默认地址 `http://127.0.0.1:8765`。
+- 本地标注工具需要 v0.14.0 或更高版本，默认地址 `http://127.0.0.1:8765`。
 - 服务未运行时，可在项目根目录运行 `打开工具.bat`，或 `.\.venv\Scripts\python.exe run_studio.py --no-browser`。
 - 不要把 API Key 写到聊天、日志或仓库里。让用户在“批量预标 → API / AI 设置”中填写；脚本只调用本机接口，不会回显密钥。
 
@@ -40,6 +40,7 @@ description: "在本地 YOLO 标注工具中搜索、比较并下载公开 YOLO 
 - 直接可检到社区微调权重：Ultralytics Platform、Hugging Face（固定使用镜像与官方端点）、Roboflow Universe（需要手动添加 API Key）、ModelScope、Kaggle Models、GitHub。
 - 基础模型库：MMYOLO、PaddleDetection、ONNX Model Zoo、NVIDIA TAO。它们多为 COCO 基础权重，格式通常不是可直接载入的 Ultralytics `.pt`；卡片会标明需转换或暂不可直接下载。
 - 预标只适合目标检测且任务兼容的 `.pt`；实例分割、姿态、旋转框只能作为候选，不能直接交给 `custom_models` 的批量预标。
+- 多模型叠加预标：先让模型 A 生成草稿，再选模型 B，在处理范围里选择“叠加到已有草稿”并只勾选模型 B 负责的类别。只处理草稿图片，已确认 / 无目标不动；选中类别的旧模型框会被替换，其他类别框和手动框保留。该功能在 UI 的“批量预标”里操作，不改变模型搜索或下载接口。
 - 许可证随来源变化。官方 Ultralytics YOLO 权重通常为 AGPL-3.0；商用或闭源分发前按来源页面确认许可证。
 - 设置窗口只固定展示默认 DeepSeek 的 API 地址、模型名和 Key。其他 AI 接口（OpenAI 兼容）和 Hugging Face / Roboflow / ModelScope / GitHub / Kaggle 平台凭据，都由用户点“添加”按钮手动添加，不会默认显示或预填。Key 仅保存在本机 `studio_data/model_search_config.json`，不会回显。
 - 查询状态和当前手动添加的凭据：`model_search_cli.py status`。需要新增/修改 Key 时引导用户操作 UI 的设置窗口，而不是在对话中索要密钥。
