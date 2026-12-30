@@ -1,0 +1,147 @@
+# 标循环 · Label Loop
+
+一个本地运行的 YOLO 闭环标注与主动学习工作台：**人工标注 → 数据增强 → 训练 → 批量预标 → 复查 → 导出 → 再训练**。后端使用 FastAPI，前端是无需构建的原生 HTML / CSS / JavaScript，面向 Windows 单机使用，数据默认保存在本机。
+
+当前版本：**v0.13.0** · [GitHub 仓库](https://github.com/cocoany/yolo-fast-label) · [交接文档](HANDOFF.md) · [操作教程](docs/OPERATION_GUIDE.md)
+
+![标注工作台](docs/screenshots/label.png)
+
+## 功能概览
+
+- **标注工作台**：多项目管理、类别增删改、拖拽画框、移动、四角缩放、删除、改类别、撤回 / 重做、自动保存、确认标注 / 确认无目标；支持浏览器上传和本机文件夹导入图片。
+- **导入已有标注**：YOLO TXT、Pascal VOC XML、COCO JSON；类别按名称自动匹配或补充；默认只补未标注图片，可选择覆盖。
+- **边标边存**：选择本机文件夹和 TXT / XML / JSON 类型后，切换图片时自动写入单张标注文件，并维护 `classes.txt` 与 `autosave_manifest.json`。
+- **沉浸标注**：全屏标注工作区；右侧显示已标注数量、进度、当前第几张和筛选内总数；画布支持滚轮等比缩放、适应窗口、中键拖动平移，放大不改变长宽比。
+- **数据增强**：24 项增强参数、4 个内置方案和自定义方案；同一套方案支持训练时的在线增强和导出的离线增强；训练 / 验证 / 测试集的划分固定。
+- **训练与模型**：支持 YOLO26、YOLO11、YOLOv8 官方权重和项目内续训；单线程任务队列、按轮保存模型和评测结果；无 CUDA 时自动回退 CPU。
+- **批量预标**：使用项目模型或自定义 `.pt` 权重；类别按名称映射、缺失类别自动创建；仅未标注 / 未标注 + 草稿 / 全部（含已确认，覆盖前备份）三种范围；支持试跑 20 张。
+- **公开模型搜索**：批量预标右侧可输入目标类别或场景（如“鱼类”“安全帽”“车辆”），聚合 10 个模型来源，按相关度排序显示中文卡片、来源链接和下载按钮；下载路径可自定义，符合条件的 `.pt` 可继续“载入预标”。
+- **复查队列**：空结果优先、低置信优先；支持人工改框、确认、确认无目标和批量接受草稿。
+- **导出数据集**：TXT / XML / JSON；可直接写入所选文件夹（覆盖同名文件前确认）或在所选位置新建子文件夹；也可下载 ZIP。
+- **Agent Skill**：[`yolo-model-search`](.agents/skills/yolo-model-search/SKILL.md) 让 coding agent 通过本机接口搜索、比较和下载公开模型。
+
+## 快速启动
+
+需要 Python 3.8+（Windows 10/11 是主要验证环境）。图片推理和训练默认使用 CPU；如果已安装 CUDA 版 PyTorch，会自动使用本机 GPU。
+
+```powershell
+# 在仓库根目录创建环境
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 前台启动并自动打开浏览器
+.\.venv\Scripts\python.exe run_studio.py
+```
+
+启动后打开 <http://127.0.0.1:8765>。Windows 用户也可以直接双击：
+
+- **`打开工具.bat`**：如果服务未运行，会在后台启动、等待服务就绪并打开浏览器；如果已经在运行则直接打开。
+- **`start_studio.bat`**：在前台启动并保留控制台日志。
+
+常用参数：
+
+```powershell
+.\.venv\Scripts\python.exe run_studio.py --port 8770
+.\.venv\Scripts\python.exe run_studio.py --no-browser
+```
+
+## 公开模型搜索
+
+在 **批量预标 → 找开源 YOLO 模型** 中使用。当前接入：
+
+| 来源 | 说明 |
+|---|---|
+| Ultralytics Platform | 官方与社区公开 YOLO 模型，按场景 / 任务检索，下载 `.pt` |
+| Hugging Face | 社区微调模型；默认通过 `hf-mirror.com` 读取，可在设置中改为官方端点 |
+| Roboflow Universe | 场景模型丰富；搜索和下载需要 Roboflow API Key |
+| ModelScope 魔搭 | 官方与社区模型，包含部分中文场景模型 |
+| Kaggle Models | 官方与少量社区模型；自动下载并解压 PyTorch 模型包 |
+| GitHub | 项目仓库中的微调权重；未配置 Token 时匿名 API 限额较低 |
+| MMYOLO | OpenMMLab 系列基础模型库；多为 COCO 权重，需要转换 |
+| PaddleDetection | PP-YOLOE 等基础模型库；需要 Paddle 推理或转换 |
+| ONNX Model Zoo | 传统 YOLOv2 / v3 / v4 ONNX 模型 |
+| NVIDIA TAO | YOLO 基础模型；权重需 NGC 账号从官方下载 |
+
+卡片会显示中文摘要、任务类型、兼容性、许可证、来源链接、相关度和右下角下载按钮。中文查询会先通过内置词典扩展，再可选用 OpenAI 兼容的 **AI API Key** 做关键词扩展、中文标题与摘要生成和相关度重排。
+
+在 **API / AI 设置** 中可以配置：AI API 地址 / 模型 / Key、Hugging Face 端点与 Token、Roboflow API Key、ModelScope Token、GitHub Token、Kaggle 凭据。API Key 只保存在运行后端本机的 `studio_data/model_search_config.json`（该文件不会进入 Git，也不会回显到浏览器）；不配置 Key 时，公开可用来源仍能搜索。
+
+> 网络说明：搜索和下载会把搜索词 / 模型标识发送给对应模型平台，下载权重时由平台或 CDN 提供文件；**项目图片、标注和训练数据不会发送到这些模型平台**。如果启用 AI Key，搜索词和候选模型元数据会发送到你配置的 AI 接口。各平台的模型许可证和下载条款请以来源页面为准。
+
+## 数据与隐私
+
+- 项目图片、标注、模型、增强结果和训练记录默认全部保存在本机 `studio_data/`，可通过环境变量 `STUDIO_DATA_DIR` 修改位置。
+- `studio_data/`、`training/`、`exports/`、`output/`、`test/`、模型权重（`*.pt` / `*.pth` / `*.onnx`）、日志、本机 API Key 和 `.claude/` 等本地配置均在工作区忽略规则中。
+- 对外发布前请保留 `.gitignore` 的排除规则；不要把测试项目、客户图片、内部训练集、作者账号、个人路径或 API Key 提交到仓库。
+- 提交问题时如果必须附日志或截图，请先移除项目名称、文件名、本机路径和 API Key。
+
+## 模型搜索 Agent Skill
+
+仓库自带 [`.agents/skills/yolo-model-search/SKILL.md`](.agents/skills/yolo-model-search/SKILL.md) 和一个仅使用 Python 标准库的 [CLI 脚本](.agents/skills/yolo-model-search/scripts/model_search_cli.py)：
+
+```powershell
+# 查询来源和 Key 配置状态（不显示密钥）
+.\.venv\Scripts\python.exe .agents\skills\yolo-model-search\scripts\model_search_cli.py status
+
+# 搜索中文目标
+.\.venv\Scripts\python.exe .agents\skills\yolo-model-search\scripts\model_search_cli.py search "鱼类" --limit 8
+
+# 下载刚搜索出的模型到指定目录
+.\.venv\Scripts\python.exe .agents\skills\yolo-model-search\scripts\model_search_cli.py download RESULT_ID --dir "D:\models"
+```
+
+CLI 默认访问 `http://127.0.0.1:8765`；结果 ID 在服务端缓存约 30 分钟，过期后重新搜索。
+
+## 项目结构
+
+```text
+run_studio.py                 Studio 启动入口
+launch_studio.py              后台启动、就绪检查与复用检测
+打开工具.bat / start_studio.bat Windows 启动脚本
+requirements.txt              Python 依赖
+
+studio/                       后端（FastAPI）
+  app.py                      页面服务和 API 路由
+  store.py                    SQLite 项目、图片、标注、模型和任务存储
+  jobs.py                     导入 / 训练 / 预标单线程队列
+  model_search.py             公开模型搜索、AI 重排、爬取与下载
+  custom_models.py            自定义 .pt 模型识别与登记
+  augment.py / offline_*.py   数据增强引擎、参数和离线导出
+  exporter.py                 数据集导出与文件夹写入
+  quick_export.py             边标边存
+  label_importer.py           标注导入
+  system_dialogs.py           本机文件夹 / 文件选择
+  demo.py                     演示项目
+
+studio_web/                   前端
+  index.html
+  app.js                      页面渲染、画布编辑器、搜索与 API 调用
+  styles.css
+
+docs/                         操作教程与界面截图
+.agents/skills/               Agent Skill：公开 YOLO 模型搜索
+```
+
+## 开发检查
+
+```powershell
+node --check studio_web\app.js
+.\.venv\Scripts\python.exe -m py_compile studio\app.py studio\model_search.py
+```
+
+UI 联调建议用隔离数据目录，不要直接对正式 `studio_data/` 做破坏性测试：
+
+```powershell
+$env:STUDIO_DATA_DIR = "D:\temp\studio_ui_test"   # 复制一份 studio_data 后再测试
+.\.venv\Scripts\python.exe run_studio.py --no-browser --port 8766
+```
+
+更完整的架构、发布检查、已知限制和数据边界见 [HANDOFF.md](HANDOFF.md)。
+
+## 许可证
+
+当前仓库尚未附带 `LICENSE` 文件。项目与 Ultralytics 生态配合使用；Ultralytics 官方 YOLO 代码 / 权重的常见许可为 AGPL-3.0，商业闭源使用及其它第三方模型的许可条件需分别确认。**在公开开源发布前，维护者需要确定整体许可证并补充 LICENSE 文件。**
+
+## 致谢
+
+感谢 Ultralytics、FastAPI、OpenMMLab、PaddlePaddle、ONNX Model Zoo、Kaggle、Hugging Face、Roboflow、ModelScope 等开源项目与公开模型社区。各来源的模型与数据集权利归原作者所有。

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YOLO 闭环标注台</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=0.13.0">
+</head>
+<body>
+  <div id="onboarding" class="onboarding hidden">
+    <div class="onboarding-shell">
+      <section class="onboarding-hero">
+        <div class="brand-lockup light">
+          <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
+          <span>标循环 <small>LABEL LOOP</small></span>
+        </div>
+        <p class="hero-kicker">LOCAL ACTIVE LEARNING STUDIO</p>
+        <h1>先标一点，<br><em>让模型替你标其余。</em></h1>
+        <p class="hero-copy">标注、增强、训练、预标和复查，收进同一条本地工作流。模型先给草稿，人只处理需要判断的部分。</p>
+        <div class="hero-preview" aria-hidden="true">
+          <div class="preview-scene">
+            <div class="scene-sun"></div>
+            <div class="scene-road r1"></div>
+            <div class="scene-road r2"></div>
+            <div class="scene-road r3"></div>
+            <div class="scene-box b-car"><span>车辆 · 草稿 0.93</span></div>
+            <div class="scene-box b-person"><span>行人 · 草稿 0.61</span></div>
+            <div class="scene-box b-other"><span>待复查</span></div>
+          </div>
+          <div class="preview-caption"><span class="pulse-dot"></span>快照 v1 → 训练 → 预标剩余 9,900 张</div>
+        </div>
+        <div class="hero-steps">
+          <div><b>01</b><span>人工标注一小批种子图片</span></div>
+          <div><b>02</b><span>增强并训练第一版模型</span></div>
+          <div><b>03</b><span>批量预标，集中复查不确定结果</span></div>
+        </div>
+      </section>
+      <section class="onboarding-action">
+        <div class="action-inner">
+          <p class="eyebrow">PYTHON BACKEND · HTML FRONTEND</p>
+          <h2>从第一个项目开始</h2>
+          <p class="muted">不用安装桌面界面。后端在本机运行，标注、模型与训练记录保存在项目目录中。</p>
+          <button id="onboardNewBtn" class="btn btn-primary btn-lg">＋ 新建空白项目</button>
+          <button id="onboardDemoBtn" class="btn btn-ghost btn-lg">载入演示数据 <span>先看效果</span></button>
+          <button id="onboardGuideBtn" class="btn btn-link guide-link">先看完整操作教程 →</button>
+          <div class="action-note">
+            <span class="note-check">✓</span>
+            <div><strong>演示数据是合成图像</strong><br><span>用来展示整套流程，不代表真实场景的精度。</span></div>
+          </div>
+        </div>
+        <p class="onboarding-foot"><span id="metaDevice">检测运行设备…</span> · v0.1 本地原型</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand-lockup light">
+        <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
+        <span>标循环 <small>LABEL LOOP</small></span>
+      </div>
+      <div class="project-switch">
+        <span class="side-label">当前项目</span>
+        <div class="project-select-row">
+          <select id="projectSelect" aria-label="切换项目"></select>
+          <button id="newProjectBtn" class="icon-btn" title="新建项目" aria-label="新建项目">＋</button>
+        </div>
+      </div>
+      <nav id="sideNav" class="side-nav" aria-label="工作流"></nav>
+      <div class="side-flow">
+        <div class="side-label">工作流</div>
+        <div class="flow-list" id="flowList"></div>
+      </div>
+      <button id="tutorialBtn" class="tutorial-entry" title="打开整套操作教程">
+        <span class="nav-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h6"/></svg></span>
+        <span class="nav-text">操作教程</span>
+        <span class="help-badge">GUIDE</span>
+      </button>
+      <div class="side-footer">
+        <div class="device-chip"><span class="status-light"></span><span id="sideDevice">本地服务</span></div>
+        <p>数据留在本机<br><span>YOLO · Local Studio</span></p>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title">
+          <p class="eyebrow" id="viewEyebrow"></p>
+          <h1 id="viewTitle"></h1>
+        </div>
+        <div class="topbar-metrics" id="topbarMetrics"></div>
+      </header>
+      <div id="jobBar" class="job-bar hidden"></div>
+      <main id="main" class="main"></main>
+    </div>
+  </div>
+
+  <input id="uploadInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp,image/tiff" multiple hidden>
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js?v=0.13.0" defer></script>
+</body>
+</html>
