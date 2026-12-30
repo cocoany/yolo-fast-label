@@ -209,6 +209,7 @@ python -m venv .venv
 
 ## 8. Git 与发布流程
 
+- **v0.14.0 更新（2026-12-31）**：提交 `4f664fb`（Add additive multi-model pre-label stacking）已推送到 `main`。本次在原有 GitHub 干净历史上更新 11 个开源文件，仓库仍为 48 个文件 / 约 4.63 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
 - **v0.13.3 更新（2026-12-31）**：提交 `f3f465d`（Use source-page titles and dataset intros for model cards）已推送到 `main`。本次在原有 GitHub 干净历史上更新 10 个开源文件，仓库仍为 48 个文件 / 约 4.61 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
 - **v0.13.2 更新（2026-12-31）**：提交 `0b12320`（Generate readable Chinese model intros without AI）已推送到 `main`。本次在原有 GitHub 干净历史上更新 8 个开源文件，仓库仍为 48 个文件 / 约 4.60 MB；未新增私有数据、权重或密钥。发布副本通过密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，仓库保持私有测试状态。
 - **v0.13.1 更新（2026-12-31）**：提交 `68d7a8e`（Add manual API credentials, Chinese model cards and download progress）已推送到 `main`。本次在原有 GitHub 干净历史上更新 11 个开源文件，仓库仍为 48 个文件 / 约 4.59 MB；未新增私有数据、权重或密钥。进行了发布副本密钥 / 测试字符串 / 本机路径 / 内网项目名扫描，并保持仓库为私有测试状态。
