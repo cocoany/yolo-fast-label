@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 
 _picker_lock = threading.Lock()
@@ -61,7 +61,7 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
     return lines[-1] if lines else None
 
 
-def _file_filter(extensions) -> str:
+def _extensions(extensions) -> List[str]:
     exts = []
     for ext in extensions or [".pt"]:
         value = str(ext).strip().lower()
@@ -69,8 +69,11 @@ def _file_filter(extensions) -> str:
             value = "." + value
         if value:
             exts.append(value)
-    if not exts:
-        exts = [".pt"]
+    return exts or [".pt"]
+
+
+def _file_filter(extensions) -> str:
+    exts = _extensions(extensions)
     patterns = ";".join("*" + ext for ext in exts)
     labels = ", ".join(ext.lstrip(".").upper() for ext in exts)
     return "%s 文件 (%s)|%s|所有文件 (*.*)|*.*" % (labels, patterns, patterns)
@@ -134,66 +137,73 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
     return lines[-1] if lines else None
 
 
-def _pick_file_macos(title: str, filter_text: str) -> Optional[str]:
-    safe_title = (title or "选择文件").replace('"', "'")
-    filters = [part.split("|")[-1] for part in filter_text.split("|")[1::2]]
-    of_type = " or ".join(filters) if filters else "public.item"
-    command = [
-        "osascript",
-        "-e",
-        'POSIX path of (choose file with prompt "%s" of type {%s})' % (safe_title, of_type),
-    ]
-    proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        if "canceled" in (proc.stderr or "").lower() or "cancelled" in (proc.stderr or "").lower():
-            return None
-        raise RuntimeError((proc.stderr or "文件选择窗口启动失败").strip())
-    value = (proc.stdout or "").strip()
-    return value or None
+_MAC_PICKER = """
+on run argv
+    set promptText to item 1 of argv
+    try
+        if (count of argv) is 1 then
+            set picked to choose folder with prompt promptText
+        else
+            set fileTypes to items 2 thru -1 of argv
+            set picked to choose file with prompt promptText of type fileTypes
+        end if
+        return POSIX path of picked
+    on error number -128
+        return ""
+    end try
+end run
+"""
 
 
-def _pick_file_linux(title: str, filter_text: str) -> Optional[str]:
-    zenity = shutil.which("zenity")
-    if not zenity:
-        raise RuntimeError("当前 Linux 环境没有 zenity，无法打开图形文件选择器")
-    pattern = filter_text.split("|")[1] if "|" in filter_text else "*.pt"
-    command = [
-        zenity,
-        "--file-selection",
-        "--title=%s" % (title or "选择文件"),
-        "--file-filter=%s | %s" % ("模型文件", pattern),
-    ]
-    proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        return None
-    value = (proc.stdout or "").strip()
-    return value or None
+def _pick_posix(title: str, initial: str, extensions: Optional[List[str]] = None) -> Optional[str]:
+    # A folder has no extensions. Pass user strings as arguments to each picker.
+    mac = sys.platform == "darwin"
+    native = shutil.which("osascript" if mac else "zenity")
+    if native:
+        if mac:
+            command = [native, "-", title] + [ext.lstrip(".") for ext in extensions or []]
+        else:
+            command = [native, "--file-selection", "--title=" + title]
+            if extensions:
+                patterns = " ".join("*" + ext for ext in extensions)
+                command.append("--file-filter=模型文件 | " + patterns)
+            else:
+                command.append("--directory")
+            if initial:
+                path = Path(initial).absolute()
+                command.append("--filename=" + (os.path.join(str(path), "") if path.is_dir() else str(path)))
+        try:
+            proc = subprocess.run(
+                command, input=_MAC_PICKER if mac else None, capture_output=True,
+                text=True, encoding="utf-8", errors="replace",
+            )
+        except OSError:
+            pass  # The native program could not start. Try Tk below.
+        else:
+            if proc.returncode == 0:
+                value = proc.stdout.rstrip("\r\n")
+                return os.path.normpath(value) if value else None
+            # Zenity also exits with 1 when GTK cannot connect to a display.
+            if not mac and proc.returncode == 1 and "open display" not in proc.stderr.lower():
+                return None
+
+    return _pick_tk(title, initial, extensions)
 
 
-def _pick_macos(title: str, initial_path: str) -> Optional[str]:
-    safe_title = (title or "选择文件夹").replace('"', "'")
-    command = ['osascript', '-e', 'POSIX path of (choose folder with prompt "%s")' % safe_title]
-    proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        if "canceled" in (proc.stderr or "").lower() or "cancelled" in (proc.stderr or "").lower():
-            return None
-        raise RuntimeError((proc.stderr or "文件夹选择窗口启动失败").strip())
-    value = (proc.stdout or "").strip()
-    return value.rstrip("/") or None
-
-
-def _pick_linux(title: str, initial_path: str) -> Optional[str]:
-    zenity = shutil.which("zenity")
-    if not zenity:
-        raise RuntimeError("当前 Linux 环境没有 zenity，无法打开图形文件夹选择器")
-    command = [zenity, "--file-selection", "--directory", "--title=%s" % (title or "选择文件夹")]
-    if initial_path and Path(initial_path).is_dir():
-        command.append("--filename=%s%s" % (initial_path, os.sep))
-    proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if proc.returncode != 0:
-        return None
-    value = (proc.stdout or "").strip()
-    return value or None
+def _pick_tk(title: str, initial: str, extensions: Optional[List[str]]) -> Optional[str]:
+    # FastAPI calls us on worker threads. Tk needs its own main thread.
+    helper = Path(__file__).with_name("tk_picker.py")
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(helper), title, initial] + (extensions or []),
+            capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        native_name = "osascript" if sys.platform == "darwin" else "zenity"
+        raise RuntimeError(
+            "请在运行标循环的电脑上登录图形桌面，并检查 %s 或 Python 的 tkinter 是否可用" % native_name
+        ) from exc
+    return proc.stdout or None
 
 
 def select_folder(title: str = "选择文件夹", initial_path: str = "") -> Optional[str]:
@@ -207,9 +217,7 @@ def select_folder(title: str = "选择文件夹", initial_path: str = "") -> Opt
             initial = str(p) if p.is_dir() else ""
         if sys.platform.startswith("win"):
             return _pick_windows(title, initial)
-        if sys.platform == "darwin":
-            return _pick_macos(title, initial)
-        return _pick_linux(title, initial)
+        return _pick_posix(title or "选择文件夹", initial)
     finally:
         _picker_lock.release()
 
@@ -225,12 +233,9 @@ def select_file(
         if initial:
             p = Path(initial).expanduser()
             initial = str(p) if p.exists() else ""
-        filter_text = _file_filter(extensions)
         if sys.platform.startswith("win"):
-            return _pick_file_windows(title, initial, filter_text)
-        if sys.platform == "darwin":
-            return _pick_file_macos(title, filter_text)
-        return _pick_file_linux(title, filter_text)
+            return _pick_file_windows(title, initial, _file_filter(extensions))
+        return _pick_posix(title or "选择文件", initial, _extensions(extensions))
     finally:
         _picker_lock.release()
 

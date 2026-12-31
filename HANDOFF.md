@@ -89,7 +89,7 @@ python -m venv .venv
 | `exporter.py` | TXT / XML / JSON 生成、文件夹直写与 ZIP |
 | `quick_export.py` | 标注工作台“边标边存”和类别文件同步 |
 | `label_importer.py` | 外部 TXT / XML / JSON 标注导入 |
-| `system_dialogs.py` | 本机文件夹 / 文件选择窗口以及打开目录 |
+| `system_dialogs.py`、`tk_picker.py` | 本机文件夹 / 文件选择、独立子进程中的 Tk 回退以及打开目录 |
 | `importer.py` | 图片校验、去重、复制 |
 | `demo.py` | 合成演示项目 |
 | `config.py` | 路径、类别颜色、官方权重列表、默认设置 |
@@ -191,7 +191,7 @@ python -m venv .venv
 - **v0.14.1 发现并修复的两个真实 bug**：① `store.save_stacked_prediction` 原来先判断手动框再判断低置信模型框，导致“手动框 + 低置信新模型框”被标为 `manual`，丢失低置信提醒。现在先判断非空模型分数是否低于 `review_threshold`，有则 `low_conf`；无低置信才判断 `manual`，再 `high`。单独回归验证：既有手动框又有 0.3 置信模型框时 `review_flag=low_conf`，随后空结果叠加移除该低置信模型框后变回 `manual`。② 视图加载期间点击其他导航会被 `showView` 的 `loadingView` 直接忽略。现在 `state.pendingView` 记住最后一次点击，当前视图加载完成后自动调用 `showView(pending)`；切项目时清空 pending，避免旧导航串到新项目。Playwright 回归：在 augment 加载中立即点击 predict，`pendingView=predict`，加载完成后最终 `view=predict`、`pendingView=null` 且叠加选项正常。正式项目数据未改动。
 - 验证沉浸标注的等比滚轮缩放（例如 182% 时仍匹配 640×420 比例）、放大画框坐标、确认后保持缩放与滚动。
 
-还没有自动化测试套件。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。
+用 `python -m unittest discover -s tests -v` 运行文件选择器测试，无需桌面。后续改动至少重复上述语法检查；涉及任务队列、数据划分、导出、模型搜索时请增加隔离数据目录上的回归测试。可用 Playwright / Chrome 联调 UI；验证模型下载时不要把测试路径指向正式 `studio_data/`。
 
 ## 7. 已知限制与待办
 
@@ -203,7 +203,7 @@ python -m venv .venv
 6. **架构未标注**：部分社区模型和基础模型库没有说明基础 YOLO 版本，卡片会显示“YOLO 版本未标注”；只有元数据明确给出时才识别，不从无关文本猜测。
 7. **下载总大小未知**：少数服务器不返回 `Content-Length` 时只能显示已下载字节和不确定进度条，无法给出百分比；下载任务状态在进程内存中，重启服务后旧任务不可查询（已保存的文件仍在）。
 8. **仅 detector**：应用不提供分类、分割、姿态、OBB 或视频任务的训练 / 预标；官方权重列表以 `config.AVAILABLE_WEIGHTS` 为准。
-9. **Windows-first**：`打开工具.bat` / `start_studio.bat` 和系统文件夹选择依赖 Windows 桌面；其它平台可手工运行 `run_studio.py`，但文件夹选择窗口行为需再验证。
+9. **Windows-first**：`打开工具.bat` / `start_studio.bat` 是 Windows 启动脚本。其它平台手工运行 `run_studio.py`。Linux 用 Zenity，macOS 用 `osascript`，不可用时另起 Python 子进程，在主线程中调用 Tk。已在 Linux 虚拟桌面验证 Zenity 和 Tk 的文件、文件夹选择及取消。macOS 和 Windows 仅做分支模拟，仍需实机复核。
 10. **安全**：模型搜索结果缓存 ID 和下载任务 ID 只在单进程内存内；若将来部署多 worker，需改为共享存储。不要暴露服务到不可信网络；当前没有用户认证。
 11. **文档同步**：内置教程、`docs/OPERATION_GUIDE.md` 与 README 可能随迭代产生措辞差异；以界面内置教程为主要用户入口。
 12. **网页标题 / 简介解析**：Hugging Face 与 Ultralytics 的标题依赖其模型页 / 数据集页 HTML 结构（`model-card-content h1`、页面 `h1`、`p.leading-relaxed` / meta description）。站点改版时解析可能回退到仓库名、项目名或模型详情事实；搜索会额外请求这些页面，耗时可能增加到约 8–10 秒。
