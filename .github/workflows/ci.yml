@@ -3,6 +3,7 @@ name: Syntax CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,7 +11,10 @@ permissions:
 jobs:
   syntax:
     name: Python & JavaScript syntax
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04, where setup-python does not provide
+    # Python 3.8 builds. Stay on 22.04 so the minimum supported Python
+    # version is actually exercised by CI.
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,4 +36,3 @@ jobs:
 
       - name: JavaScript syntax check
         run: node --check studio_web/app.js
-
