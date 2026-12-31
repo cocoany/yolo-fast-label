@@ -40,7 +40,7 @@
 > 上表用于说明产品定位，不是完整功能评测；各平台功能、部署方式与许可会变化，以官方最新文档为准（核对日期：2026-12-31）。
 
 **适合**：个人开发者、小团队、Windows 桌面、数据不能出网的 YOLO 目标检测项目。  
-**不适合**：需要多人分角色 / 权限 / 审批的团队，或需要分割 / 姿态 / OBB / 视频等任务的项目；当前只支持目标检测，Linux / macOS 可手工运行但文件夹选择行为未完整验证。
+**不适合**：需要多人分角色 / 权限 / 审批的团队，或需要分割 / 姿态 / OBB / 视频等任务的项目；当前只支持目标检测，Linux / macOS 需手工启动，文件选择方式见下文。
 
 ## 界面截图
 
@@ -85,6 +85,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run_studio.py --port 8770
 .\.venv\Scripts\python.exe run_studio.py --no-browser
 ```
+
+### Linux / macOS 选择本机文件和目录
+
+安装依赖后，在图形桌面运行 `python run_studio.py`。窗口会弹在**运行后端的电脑**上。Linux 优先用 Zenity，macOS 优先用系统选择器（`osascript`）。工具缺失或启动失败时，标循环会尝试 Python 自带的可选模块 `tkinter`。主动取消不会再次弹窗。
+
+如果没有窗口，先在同一环境运行 `python -m tkinter`，检查能否打开测试窗口。Debian / Ubuntu 使用系统 Python 时可安装 `python3-tk`。无图形桌面时，可用「＋ 图片」从浏览器上传图片，导出时可选下载 ZIP。
 
 ## 公开模型搜索
 

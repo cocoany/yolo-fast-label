@@ -32,6 +32,8 @@
 
 这只是主要依赖的摘要，不是完整的传递依赖清单。安装全部依赖后，请以 `pip show <包名>`、`pip freeze` 及每个包自带的 `LICENSE` / `METADATA` 为准。
 
+文件选择窗口可选用 Python 标准库的 [tkinter](https://docs.python.org/zh-cn/3/library/tkinter.html)（PSF License）及本机的 [Tcl/Tk](https://www.tcl-lang.org/software/tcltk/license.html)（BSD 风格许可）。本项目不随附 Tcl/Tk，也不要求通过 pip 安装它。
+
 ### 关于 Ultralytics YOLO
 
 Ultralytics 的代码、默认模型及其训练流程按 AGPL-3.0 发布，并另行提供付费的商业许可（Enterprise License）。Ultralytics 官方说明：闭源商业产品、私有内部工具、SaaS 或嵌入式设备等使用场景，如不按 AGPL 开源整个项目，需要取得其商业许可；使用其预训练权重或训练流程得到的模型也默认受相应许可约束。请直接查看 Ultralytics 的官方说明：<https://www.ultralytics.com/zh/blog/is-yolo-free-for-commercial-use>。

@@ -42,7 +42,7 @@ License: **AGPL-3.0-or-later** · [Contributing](CONTRIBUTING.md) · [Security](
 > This table is a positioning summary, not a full feature review. Features, deployment options and licenses of other tools change; check their current documentation (comparison checked 2026-12-31).
 
 **Best for**: individual developers, small teams, Windows desktops, and YOLO object-detection projects whose data must stay on local machines.  
-**Not for**: teams needing multi-user roles / permissions / approval, or projects needing segmentation, pose, OBB or video tasks. Only object detection is supported; Linux and macOS can run the backend manually, but folder-dialog behavior has not been fully verified.
+**Not for**: teams needing multi-user roles / permissions / approval, or projects needing segmentation, pose, OBB or video tasks. Only object detection is supported; Linux and macOS require manual startup. See the local file picker notes below.
 
 ## Screenshots
 
@@ -80,6 +80,10 @@ Open <http://127.0.0.1:8765>. On Windows you can also double-click:
 
 - **`打开工具.bat`**: starts the server in the background if it is not running, waits for readiness and opens the browser; if already running, it just opens the browser.
 - **`start_studio.bat`**: starts in the foreground so logs stay visible.
+
+**Local file and folder pickers on Linux and macOS.** Run `python run_studio.py` in a graphical desktop session. The dialog opens on the machine running the server. Label Loop tries Zenity on Linux or the system picker via `osascript` on macOS, then the optional Python `tkinter` module if the native tool is missing or fails to start. Cancelling the dialog never opens a second one.
+
+Run `python -m tkinter` in the same environment to test Tk. On Debian or Ubuntu with system Python, the package is `python3-tk`. Without a graphical desktop, use browser uploads for images and download exports as ZIP files.
 
 Useful options:
 
